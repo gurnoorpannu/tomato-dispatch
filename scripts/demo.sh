@@ -7,15 +7,20 @@ SECRET="${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}"
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 post() { curl -sS -X POST "$URL$1" -H "authorization: Bearer $2" -H 'content-type: application/json' "${@:4}" -d "$3"; }
 
+# A random spot, so riders of an earlier run are not nearby.
+LAT=$((10 + RANDOM % 15)).$((RANDOM % 9)); LNG=$((74 + RANDOM % 8)).$((RANDOM % 9))
+
 say '1. Create a rider, a restaurant and a customer'
 ACTORS=$(curl -sS -X POST "$URL/api/eval/actors" -H 'content-type: application/json' \
-  -d '{"riders":1,"restaurants":1,"customers":1,"near":{"lat":15.5,"lng":73.8},"rider_capacity":2}')
+  -d "{\"riders\":2,\"restaurants\":1,\"customers\":1,\"near\":{\"lat\":$LAT,\"lng\":$LNG},\"rider_capacity\":2}")
 get() { jq -r "$1" <<<"$ACTORS"; }
 RIDER=$(get .riders[0].id); RIDER_T=$(get .riders[0].token)
 SHOP=$(get .restaurants[0].id); SHOP_T=$(get .restaurants[0].token); CUST_T=$(get .customers[0].token)
 
+post "/api/riders/$RIDER/location" "$RIDER_T" "{\"lat\":${LAT}001,\"lng\":${LNG}001}" >/dev/null
+
 say '2. Place an order'
-ORDER=$(post /api/orders "$CUST_T" "{\"restaurant_id\":\"$SHOP\",\"items\":[{\"name\":\"Masala dosa\",\"quantity\":2,\"price\":120}],\"delivery\":{\"lat\":15.51,\"lng\":73.81}}" -H "idempotency-key: demo-$RANDOM$RANDOM")
+ORDER=$(post /api/orders "$CUST_T" "{\"restaurant_id\":\"$SHOP\",\"items\":[{\"name\":\"Masala dosa\",\"quantity\":2,\"price\":120}],\"delivery\":{\"lat\":${LAT}1,\"lng\":${LNG}1}}" -H "idempotency-key: demo-$RANDOM$RANDOM")
 ID=$(jq -r .id <<<"$ORDER"); TOTAL=$(jq -r .total <<<"$ORDER")
 jq -c '{id,status,total,payment_status,eta}' <<<"$ORDER"
 
@@ -41,7 +46,7 @@ post "/api/riders/$RIDER/offers/$OFFER/accept" "$RIDER_T" '{}' | jq -c .
 
 say '7. Pick up, ride and deliver'
 post "/api/orders/$ID/status" "$RIDER_T" '{"status":"PICKED_UP"}' | jq -c '{status}'
-for step in 02 05 08; do post "/api/riders/$RIDER/location" "$RIDER_T" "{\"lat\":15.5$step,\"lng\":73.8$step}" >/dev/null; sleep 0.4; done
+for step in 02 05 08; do post "/api/riders/$RIDER/location" "$RIDER_T" "{\"lat\":$LAT$step,\"lng\":$LNG$step}" >/dev/null; sleep 0.4; done
 
 say '8. Ask support'
 post /api/support/ask "$CUST_T" "{\"question\":\"Where is my order and why is it late?\",\"order_id\":\"$ID\"}" | jq '{answer,status,source}'
