@@ -1,0 +1,163 @@
+# Tomato Dispatch
+
+Backend for a food delivery service: when food is ready, the nearest free rider gets the order within
+seconds, never two riders for one order, and the customer watches the rider move with a live ETA.
+
+Node 24, TypeScript, Fastify, Postgres, Redis, BullMQ. One deployable, `/docs` for the API.
+
+## Try it in one minute
+
+```bash
+./scripts/demo.sh http://localhost:3000
+```
+
+It walks one order from checkout to delivery with curl: test users, unpaid order refused, signed webhook and
+replay, live tracking, offer and accept, support question, and the reason that rider was chosen. It needs `jq`.
+Pass the deployed URL to run it against the live service.
+
+To try requests by hand, open `/docs`, run `POST /api/eval/actors`, press **Authorize** and paste a token.
+
+## Run it locally
+
+You need Node 24, Postgres and Redis.
+
+```bash
+npm install
+createdb tomato
+cp .env.example .env
+npm run dev
+```
+
+Or `docker compose up --build`. The schema is created on startup.
+
+| Command | What it does |
+|---|---|
+| `npm test` | Integration tests against real Postgres and Redis, including the dispatch races |
+| `npm run simulate` | 200 orders and 100 moving riders over the public API, checked from the outside |
+| `npm run simulate -- --orders 300 --seconds 120 --url https://...` | The evaluation load, against any deployment |
+| `./scripts/crash-test.sh` | Kills the server with `kill -9` twice during a load run and checks that nothing is lost |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  C[Customer] -->|orders, support| API
+  P[Payment provider] -->|signed webhook| API
+  R[Rider] -->|ping every 5 s, accept| API
+  API -->|orders, offers, events| PG[(Postgres)]
+  API -->|positions| RD[(Redis GEO)]
+  API -->|order is READY| Q[[BullMQ queue]]
+  Q --> W[Dispatch worker]
+  S[Sweeper, every second] -->|lost or waiting orders| Q
+  W -->|nearest online riders| RD
+  W -->|reserve slot and offer| PG
+  API -->|pub/sub| SSE[SSE gateway] --> C
+```
+
+**Postgres decides, Redis is disposable.** Who owns an order, who was offered it and how full a rider is are all
+decided in Postgres transactions. Redis holds positions, the queue and pub/sub. If it is emptied, riders reappear
+with their next ping and the sweeper refills the queue.
+
+API and worker run together by default. `ROLE=api` and `ROLE=worker` split them.
+
+## The three questions
+
+**How is double assignment prevented?** By the database, not by the worker being careful:
+
+- A partial unique index allows one `PENDING` offer per order, and another allows one `ACCEPTED` offer.
+- Accepting runs `UPDATE orders SET rider_id = … WHERE rider_id IS NULL AND status = 'READY'` with the order row locked.
+- A rider's slot is reserved when the offer is made (`load = load + 1 WHERE load < capacity`), backed by a `CHECK`
+  constraint. A rider can therefore always honour an offer, and can never be over capacity.
+- Locks are always taken in the order *order, offer, rider*, and no transaction holds two riders, so dispatches cannot deadlock.
+
+**What happens when a rider accepts after the timeout?** They get `409 OFFER_EXPIRED`. Accept and expiry lock the same
+rows, so exactly one wins. The deadline is checked with the database clock inside the transaction, so a late accept
+fails even if the timer job has not run yet.
+
+**How do location writes scale?** A ping overwrites one GEO entry and one timestamp in a single Redis round trip and
+never writes to Postgres, so storage depends on the number of riders and not on the number of pings. 5,000 riders
+pinging every 5 seconds is 1,000 pings a second. Whether a rider is online is checked at query time from that
+timestamp, so it does not depend on a cleanup job.
+
+## API notes
+
+Interactive docs are at `/docs`. All errors look like
+`{"error": {"code", "message", "details"?, "request_id"}}`.
+
+**Status changes** (`POST /api/orders/:id/status`, body `{"status": "READY"}`)
+
+| From | To | Who |
+|---|---|---|
+| PLACED | ACCEPTED | restaurant, only after payment |
+| ACCEPTED | READY | restaurant |
+| READY | PICKED_UP | the assigned rider |
+| PICKED_UP | DELIVERED | the assigned rider |
+| PLACED, ACCEPTED | CANCELLED | customer, restaurant |
+| READY | CANCELLED | restaurant |
+
+Admins may do any of these. Everything else returns `409 ILLEGAL_TRANSITION`, including repeating the current status.
+Cancelling a paid order sets `payment_status` to `REFUND_PENDING`.
+
+**Tracking** (`GET /api/orders/:id/track`, Server-Sent Events, token in the `Authorization` header). Every `data:` line
+is a complete picture, so a missed message does no harm:
+
+```json
+{"type": "location", "order_id": "ord_…", "status": "PICKED_UP", "rider": {"id": "rid_…", "lat": 12.97, "lng": 77.59},
+ "eta": {"seconds": 333, "minutes": 6, "arrives_at": "…"}, "eta_minutes": 6, "at": "…"}
+```
+
+The first message has type `snapshot`. The stream ends after DELIVERED or CANCELLED.
+
+## What we chose where the brief was open
+
+| Question | Our choice |
+|---|---|
+| Body of `POST /api/orders` | `{"restaurant_id", "items": [{"name", "quantity", "price"}], "delivery": {"lat", "lng", "address"}}`. Common spellings such as `restaurantId`, `qty`, `latitude` also work |
+| `delivery` left out | The customer's saved home address is used. Test customers have one |
+| Who sets prices | The menu price always wins. Only restaurants from `/api/eval/actors` accept items that are not on a menu: at the price sent, or 100 if there is none |
+| Body of a location ping | `{"lat", "lng"}` |
+| After payment | The order stays PLACED with `payment_status: PAID`, and the restaurant then accepts it |
+| Repeated webhook event | `200` with `"outcome": "duplicate"` and no effect, so the provider stops retrying. Bad or older than 5 minutes signatures get `401` |
+| Same idempotency key again | `200` with the original order. With a different body: `422` |
+| Do test riders start online? | Yes, near `near`, until they have been silent for 60 seconds |
+| Nobody accepts | Riders who have not been asked come first, then the order goes round again |
+
+## Dispatch extras
+
+- **Batching:** a rider already heading to the same restaurant gets a head start for a second order whose drop is
+  within 2 km of the first. The ETA of the second customer includes the first stop.
+- **Surge:** when at least 3 orders wait nearby and outnumber the free rider slots, the search radius grows from 5 to 8 km. Oldest orders go first.
+- **Rate limiting:** per signed-in actor and not per address, with tighter limits on login and support.
+- **Why this rider?** `GET /api/orders/:id/dispatch` shows every decision with the candidates, their distance and why they were skipped.
+- **Live check:** `GET /api/ops/invariants` recounts double assignments and overloaded riders from raw rows.
+
+## AI support
+
+`POST /api/support/ask` with `{"question", "order_id"?}`. The model may only call three read-only tools (status, delay
+analysis, timeline). The server fixes the order id, so a question cannot reach somebody else's order.
+
+The delay reason is calculated from timestamps, not guessed by the model: each step is compared with its allowance
+and the one that lost the most time is the cause. Ops see the same classification at `GET /api/ops/delays`.
+
+Every model answer is checked before it is sent. If it claims a status other than the real one, or contains a number
+that no tool returned, it is dropped and a template with the same facts is used. The same happens without an API key,
+on an outage or when the free quota is used up; `source` in the response says which one answered.
+
+Any OpenAI-compatible API works through `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`.
+
+## Deployment
+
+The `Dockerfile` and `railway.json` are ready for Railway with its Postgres and Redis. Set:
+
+`DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` (long and random), `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`,
+`EVAL_HOOKS=true`, and optionally `LLM_API_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+
+All settings are in [src/config.ts](src/config.ts).
+
+## Known limits
+
+- A rider who goes silent after accepting keeps the order; there is no automatic reassignment.
+- ETA uses straight-line distance with a road factor and an average speed, not real traffic.
+- Refunds are marked as pending but not sent anywhere, because the payment provider is a mock.
+
+[DECISIONS.md](DECISIONS.md) records the choices, what broke and where AI helped.
