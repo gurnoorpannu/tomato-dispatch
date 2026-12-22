@@ -23,7 +23,7 @@ const BATCH_HEAD_START_M = 1500 // how much farther a batching rider may be and 
 type Verdict = 'eligible' | 'at_capacity' | 'cooling_down'
 type Candidate = {
   rider_id: string; distance_m: number; load: number; capacity: number
-  tries: number; batch: boolean; verdict: Verdict
+  tries: number; batch: boolean; stale: boolean; verdict: Verdict
 }
 
 async function gather(order: any) {
@@ -55,17 +55,18 @@ async function gather(order: any) {
       WHERE r.id = ANY($1)`,
     [near.map((n) => n.id), order.id, config.reofferCooldownSec, order.restaurant_id])).map((r) => [r.id, r]))
 
+  const freshSince = Date.now() - config.riderStaleSec * 1000
   const candidates = near.flatMap((n): Candidate[] => {
     const r = info.get(n.id)
     if (!r) return []
     const batch = r.drop_lat !== null &&
       distanceM({ lat: r.drop_lat, lng: r.drop_lng }, { lat: order.drop_lat, lng: order.drop_lng }) <= BATCH_DROP_M
     const verdict: Verdict = r.load >= r.capacity ? 'at_capacity' : r.cooling ? 'cooling_down' : 'eligible'
-    return [{ rider_id: n.id, distance_m: n.distance_m, load: r.load, capacity: r.capacity, tries: r.tries, batch, verdict }]
+    return [{ rider_id: n.id, distance_m: n.distance_m, load: r.load, capacity: r.capacity, tries: r.tries, batch, stale: n.seen < freshSince, verdict }]
   })
   const cost = (c: Candidate) => c.distance_m - (c.batch ? BATCH_HEAD_START_M : 0)
-  // Riders who have not been asked yet come first, then nearest.
-  candidates.sort((a, b) => a.tries - b.tries || cost(a) - cost(b))
+  // Not asked yet first, then riders whose pings still arrive, then nearest.
+  candidates.sort((a, b) => a.tries - b.tries || Number(a.stale) - Number(b.stale) || cost(a) - cost(b))
   return { candidates, radius, surge }
 }
 

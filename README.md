@@ -120,6 +120,7 @@ The first message has type `snapshot`. The stream ends after DELIVERED or CANCEL
 | Repeated webhook event | `200` with `"outcome": "duplicate"` and no effect, so the provider stops retrying. Bad or older than 5 minutes signatures get `401` |
 | Same idempotency key again | `200` with the original order. With a different body: `422` |
 | Do test riders start online? | Yes, near `near`, until they have been silent for 60 seconds |
+| A rider misses pings but is not offline yet | After 20 seconds of silence they are asked only if no rider with a fresh position can take the order |
 | Nobody accepts | Riders who have not been asked come first, then the order goes round again |
 
 ## Dispatch extras

@@ -37,6 +37,8 @@ export const config = {
 
   offerTtlSec: num('OFFER_TTL_SECONDS', 30),
   riderOfflineSec: num('RIDER_OFFLINE_SECONDS', 60),
+  /** After this much silence a rider is asked only if no rider with a fresh position can take the order. */
+  riderStaleSec: num('RIDER_STALE_SECONDS', 20),
   radiusM: num('DISPATCH_RADIUS_KM', 5) * 1000,
   surgeRadiusM: num('SURGE_RADIUS_KM', 8) * 1000,
   dispatchConcurrency: num('DISPATCH_CONCURRENCY', 15),

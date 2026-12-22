@@ -111,6 +111,16 @@ it('ignores silent and far-away riders', async () => {
   await offerFor(silent, o.id)
 })
 
+it('prefers a rider who still pings over a nearer one who went quiet', async () => {
+  const at = spot()
+  const { riders: [quiet, live], restaurants: [r], customers: [c] } = await actors({ riders: 2, near: at })
+  await ping(quiet, at.lat, at.lng)
+  await sleep(2200) // stale after 2 seconds in tests, offline after 4
+  await ping(live, at.lat + 0.01, at.lng)
+  const o = await order(c, r, at)
+  await offerFor(live, o.id, 1000)
+})
+
 it('cancelling frees the rider and withdraws the offer', async () => {
   const at = spot()
   const { riders: [d], restaurants: [r], customers: [c] } = await actors({ riders: 1, near: at })

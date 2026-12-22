@@ -24,6 +24,8 @@ the live link must work for weeks. Support has to be correct without the model; 
 - **One of 300 orders was not delivered in the first load run.** The offer history showed two simulated riders in a row
   ignoring it for 30 seconds each, and a third offer open when the run ended. Dispatch was right and the simulator gave
   up too early. It now ignores each order at most once.
+- **An offer went to a rider who had already left.** Running the demo twice in a minute gave the second order to the
+  first run's rider, who counts as online for 60 seconds. Riders silent for 20 seconds now rank behind live ones.
 - **Raw webhook bodies and field aliases.** The hook that accepts spellings like `restaurantId` also ran for the
   webhook, where it would have turned the raw bytes into an object and broken every signature. It now skips buffers.
 
