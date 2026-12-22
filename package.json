@@ -1,0 +1,36 @@
+{
+  "name": "tomato-dispatch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Food delivery dispatch backend: orders, rider assignment, live tracking, payments and grounded support",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "simulate": "node scripts/simulate.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/jwt": "^10.2.10",
+    "@fastify/rate-limit": "^11.3.1",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
+    "bullmq": "^6.9.0",
+    "fastify": "^5.12.10",
+    "fastify-type-provider-zod": "^7.0.0",
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
