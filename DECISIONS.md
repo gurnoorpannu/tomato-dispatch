@@ -1,0 +1,34 @@
+# Decisions
+
+## Choices
+
+**Postgres for ownership, Redis for speed.** A Redis lock could also stop double assignment, but it can expire while its
+holder is still working. A unique index cannot. Redis therefore only holds data that can be lost.
+
+**Reserve the slot when offering, not when accepting.** Otherwise a rider with one free slot could be shown three offers
+and be refused twice. The cost is that an ignored offer blocks a slot for up to 30 seconds.
+
+**A sweeper next to the queue.** Saving an order as READY and adding a job are two systems, and a crash can come between
+them. Every second the sweeper looks in Postgres for READY orders without a rider or a live offer, and for overdue
+offers. The queue makes dispatch fast, the sweeper makes it certain.
+
+**SSE instead of WebSocket.** Tracking only goes one way, SSE is plain HTTP and works with curl.
+
+**Rider assignment is not a status.** The brief lists no ASSIGNED status, so the order stays READY with a `rider_id`.
+
+**A template behind the model.** Free model quotas are small (Groq lists 100 requests a day for the default model), and
+the live link must work for weeks. Support has to be correct without the model; the model makes it read better.
+
+## What broke
+
+- **One of 300 orders was not delivered in the first load run.** The offer history showed two simulated riders in a row
+  ignoring it for 30 seconds each, and a third offer open when the run ended. Dispatch was right and the simulator gave
+  up too early. It now ignores each order at most once.
+- **Raw webhook bodies and field aliases.** The hook that accepts spellings like `restaurantId` also ran for the
+  webhook, where it would have turned the raw bytes into an object and broken every signature. It now skips buffers.
+
+## Where AI helped, and where it is not used
+
+- Written with Claude Code: design discussion, code, tests and documentation.
+- Checked by running: integration tests on real databases, the load simulator, and the crash test.
+- Not used at runtime for dispatch, ETA or delay reasons. Those must be exact and explainable, so they are plain code.
