@@ -8,11 +8,11 @@ export type EvalRequest = { riders: number; restaurants: number; customers: numb
 
 /** Test users for automated graders. They get ordinary tokens and no special powers. */
 export async function createEvalActors(req: EvalRequest, sign: (id: string, role: Role) => string) {
-  const make = (n: number, prefix: string, place: (i: number) => Point) =>
-    Array.from({ length: n }, (_, i) => ({ id: newId(prefix), name: `Eval ${prefix} ${i + 1}`, ...place(i) }))
-  const riders = make(req.riders, 'rid', () => jitter(req.near, 200, 2000))
-  const restaurants = make(req.restaurants, 'res', (i) => (i === 0 ? req.near : jitter(req.near, 20, 300)))
-  const customers = make(req.customers, 'cus', () => jitter(req.near, 500, 3000))
+  const make = (n: number, prefix: string, label: string, place: (i: number) => Point) =>
+    Array.from({ length: n }, (_, i) => ({ id: newId(prefix), name: `${label} ${i + 1}`, ...place(i) }))
+  const riders = make(req.riders, 'rid', 'Test Rider', () => jitter(req.near, 200, 2000))
+  const restaurants = make(req.restaurants, 'res', 'Test Kitchen', (i) => (i === 0 ? req.near : jitter(req.near, 20, 300)))
+  const customers = make(req.customers, 'cus', 'Test Customer', () => jitter(req.near, 500, 3000))
   const cols = (list: { id: string; name: string; lat: number; lng: number }[]) =>
     [list.map((x) => x.id), list.map((x) => x.name), list.map((x) => x.lat), list.map((x) => x.lng)]
 
