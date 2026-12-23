@@ -26,6 +26,10 @@ the live link must work for weeks. Support has to be correct without the model; 
   up too early. It now ignores each order at most once.
 - **An offer went to a rider who had already left.** Running the demo twice in a minute gave the second order to the
   first run's rider, who counts as online for 60 seconds. Riders silent for 20 seconds now rank behind live ones.
+- **Old orders could starve new ones.** The sweeper retried the 200 oldest waiting orders, so 200 abandoned ones would have
+  blocked every later order that needed a retry. Fresh orders now have their own share, and a test covers it.
+- **A deploy froze the live map.** The demo held a 2-minute lock that outlived the process. The lock is now 8 seconds
+  long and renewed while the demo runs.
 - **Raw webhook bodies and field aliases.** The hook that accepts spellings like `restaurantId` also ran for the
   webhook, where it would have turned the raw bytes into an object and broken every signature. It now skips buffers.
 

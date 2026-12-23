@@ -5,7 +5,13 @@ seconds, never two riders for one order, and the customer watches the rider move
 
 Node 24, TypeScript, Fastify, Postgres, Redis, BullMQ. One deployable, `/docs` for the API.
 
-## Try it in one minute
+## See it
+
+Open `/` and press **Run a demo**. For about 80 seconds, 30 riders deliver 40 orders on a live map, next to a feed of
+what the dispatcher decides and a recount of its two guarantees. The demo uses the public API with ordinary tokens
+and signed webhooks. The page exists only where `EVAL_HOOKS` is on, and shows shortened ids and no personal data.
+
+## Try the API in one minute
 
 ```bash
 ./scripts/demo.sh http://localhost:3000
@@ -130,6 +136,7 @@ The first message has type `snapshot`. The stream ends after DELIVERED or CANCEL
 - **Surge:** when at least 3 orders wait nearby and outnumber the free rider slots, the search radius grows from 5 to 8 km. Oldest orders go first.
 - **Rate limiting:** per signed-in actor and not per address, with tighter limits on login and support.
 - **Why this rider?** `GET /api/orders/:id/dispatch` shows every decision with the candidates, their distance and why they were skipped.
+- **Fair retries:** orders waiting for a rider are retried every second, and a pile of old ones cannot starve new ones.
 - **Live check:** `GET /api/ops/invariants` recounts double assignments and overloaded riders from raw rows.
 
 ## AI support
