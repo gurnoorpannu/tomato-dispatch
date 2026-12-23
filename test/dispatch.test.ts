@@ -143,6 +143,27 @@ it('batches a second order from the same restaurant onto the same rider', async 
   await order(c, r, at).then((o2) => offerFor(a, o2.id))
 })
 
+it('a pile of unserved old orders does not starve a fresh one', async () => {
+  const { sweep } = await import('../src/dispatch.ts')
+  const nowhere = spot(), at = spot()
+  const lost = await actors({ near: nowhere })
+  const old = await order(lost.customers[0], lost.restaurants[0], nowhere)
+  await rows(
+    `INSERT INTO orders (id, customer_id, restaurant_id, status, payment_status, items, total, drop_lat, drop_lng, prep_minutes, idempotency_key, request_hash, promised_at, ready_at)
+     SELECT 'ord_old' || n, customer_id, restaurant_id, status, payment_status, items, total, drop_lat, drop_lng, prep_minutes, 'old' || n, 'x', now(), now() - interval '1 hour'
+       FROM orders, generate_series(1, 600) n WHERE id=$1`, [old.id])
+  const { riders: [d], restaurants: [r], customers: [c] } = await actors({ riders: 1, near: at, rider_capacity: 1 })
+  const first = await order(c, r, at)
+  await accept(d, (await offerFor(d, first.id)).offer_id)
+  const second = await order(c, r, at) // must wait, and is found again only by the sweeper
+  await sleep(300)
+  await setStatus(d, first.id, 'PICKED_UP'); await setStatus(d, first.id, 'DELIVERED')
+  await sweep()
+  await offerFor(d, second.id, 3000)
+  await rows(`DELETE FROM dispatch_decisions WHERE order_id LIKE 'ord_old%'`)
+  await rows(`DELETE FROM orders WHERE id LIKE 'ord_old%'`)
+})
+
 it('strangers cannot act for a rider', async () => {
   const { riders: [a, b], customers: [c] } = await actors({ riders: 2, near: spot() })
   expect((await call('POST', `/api/riders/${a.id}/location`, b, { lat: 1, lng: 1 })).status).toBe(403)

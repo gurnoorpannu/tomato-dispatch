@@ -198,10 +198,13 @@ export async function sweep() {
   const overdue = await rows(
     `SELECT id FROM offers WHERE status='PENDING' AND expires_at < clock_timestamp() - interval '500 ms' ORDER BY expires_at LIMIT 200`)
   for (const o of overdue) await expireOffer(o.id)
+  // Old orders nobody can serve get a rotating share, so a pile of them cannot starve fresh ones.
+  const unserved = `SELECT o.id FROM orders o WHERE o.status='READY' AND o.rider_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status='PENDING')`
   const waiting = await rows(
-    `SELECT o.id FROM orders o WHERE o.status='READY' AND o.rider_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status='PENDING')
-      ORDER BY o.ready_at LIMIT 200`)
+    `(${unserved} AND o.ready_at > now() - interval '10 minutes' ORDER BY o.ready_at LIMIT 300)
+     UNION ALL
+     (${unserved} AND o.ready_at <= now() - interval '10 minutes' ORDER BY random() LIMIT 30)`)
   await Promise.all(waiting.map((o) => enqueueDispatch(o.id)))
 }
 
