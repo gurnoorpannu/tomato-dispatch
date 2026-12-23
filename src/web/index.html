@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Live view of the Tomato dispatch backend: riders, orders and a recount of its guarantees.">
+<title>Tomato Dispatch, live</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='18' r='12' fill='%23d8412f'/%3E%3Cpath d='M16 9l-5-4M16 9l5-4M16 9V3' stroke='%23357a38' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/leaflet.css">
+<link rel="stylesheet" href="/live.css">
+</head>
+<body>
+<main>
+  <section class="stage" aria-label="Map">
+    <div id="map"></div>
+    <ul class="legend" aria-label="Legend">
+      <li><i class="k rider busy"></i>Rider with an order</li>
+      <li><i class="k rider"></i>Free rider</li>
+      <li><i class="k shop"></i>Restaurant</li>
+      <li><i class="k drop"></i>Customer</li>
+    </ul>
+  </section>
+
+  <aside>
+    <header>
+      <h1>Tomato Dispatch</h1>
+      <nav><a href="/docs">API docs</a><a href="https://github.com/gurnoorpannu/tomato-dispatch">Code</a></nav>
+    </header>
+
+    <section class="proof" aria-live="polite">
+      <p class="hero" id="two-riders">–</p>
+      <p class="hero-label">orders given to two riders</p>
+      <p class="second"><b id="over">–</b> riders over capacity</p>
+      <p class="verdict" id="verdict"></p>
+    </section>
+
+    <button id="demo" type="button">Run a demo</button>
+    <p class="note" id="note">40 orders, 30 riders, about 80 seconds. Riders move 15 times faster than in real life.</p>
+
+    <dl class="tiles">
+      <div><dt>Riders online</dt><dd id="online">–</dd></div>
+      <div><dt>Orders in progress</dt><dd id="progress">–</dd></div>
+      <div><dt>Delivered so far</dt><dd id="delivered">–</dd></div>
+      <div><dt>Food ready to first offer</dt><dd id="speed">–</dd></div>
+    </dl>
+
+    <section>
+      <h2>What the dispatcher is doing</h2>
+      <ol id="feed"><li class="empty">Nothing yet. Run a demo to see it work.</li></ol>
+    </section>
+
+    <details>
+      <summary>Orders on the map as a table</summary>
+      <table>
+        <thead><tr><th scope="col">Order</th><th scope="col">Status</th><th scope="col">Rider</th></tr></thead>
+        <tbody id="table"></tbody>
+      </table>
+    </details>
+  </aside>
+</main>
+<script src="/leaflet.js"></script>
+<script type="module" src="/live.js"></script>
+</body>
+</html>
