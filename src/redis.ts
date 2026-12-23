@@ -5,7 +5,7 @@ const k = (s: string) => `${config.prefix}:${s}`
 export const keys = {
   geo: k('riders:geo'),
   seen: k('riders:seen'),
-  demo: k('demo'),
+  demo: k('demo'), demoWays: k('demo:ways'),
   active: (riderId: string) => k(`rider:${riderId}:active`),
   channel: (orderId: string) => k(`order:${orderId}`),
 }
