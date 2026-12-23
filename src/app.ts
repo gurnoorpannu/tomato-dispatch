@@ -13,7 +13,7 @@ import { config } from './config.ts'
 import { one, pool, rows } from './db.ts'
 import { analyseDelay, delayReport } from './delays.ts'
 import { acceptOffer, declineOffer, liveOffers } from './dispatch.ts'
-import { AppError, forbidden, notFound } from './errors.ts'
+import { AppError, forbidden, isOutage, notFound } from './errors.ts'
 import { demoFinished, startDemo } from './demo.ts'
 import { createEvalActors } from './evalActors.ts'
 import { live } from './live.ts'
@@ -67,6 +67,8 @@ export async function buildApp() {
     if (err.code === '22021' || err.code === '22P05') // Postgres cannot store these characters
       return reply.code(400).send(fail(req, 'INVALID_TEXT', 'The request contains characters that are not allowed'))
     req.log.error(err)
+    if (isOutage(err))
+      return reply.code(503).header('retry-after', '1').send(fail(req, 'TEMPORARILY_UNAVAILABLE', 'A service we depend on is not reachable. Please try again'))
     return reply.code(500).send(fail(req, 'INTERNAL_ERROR', 'Something went wrong on our side'))
   })
   app.setNotFoundHandler((req, reply) => reply.code(404).send(fail(req, 'ROUTE_NOT_FOUND', `${req.method} ${req.url.split('?')[0]} does not exist`)))
@@ -166,7 +168,7 @@ export async function buildApp() {
     r.get('/api/orders/:id/track', {
       onRequest: signedIn,
       schema: {
-        tags: ['tracking'], summary: 'Live updates (Server-Sent Events)', security: auth, params: S.IdParam,
+        tags: ['tracking'], summary: 'Live updates (Server-Sent Events)', security: auth, params: S.IdParam, querystring: S.TrackQuery,
         description: 'Each `data:` line is JSON: `{type: snapshot|status|location, order_id, status, rider: {id, lat, lng}, eta: {seconds, minutes, arrives_at}, eta_minutes, at}`. Ends after DELIVERED or CANCELLED.',
       },
     }, async (req, reply) => {

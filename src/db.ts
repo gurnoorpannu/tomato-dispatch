@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
 import { config } from './config.ts'
+import { isOutage } from './errors.ts'
 
 pg.types.setTypeParser(1700, Number) // numeric
 pg.types.setTypeParser(20, Number) // int8
 
-export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.dbPool })
+export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.dbPool, connectionTimeoutMillis: 10_000 })
 pool.on('error', (err) => console.error('idle postgres client error', err.message))
 
 export type Db = Pick<pg.PoolClient, 'query'>
@@ -30,6 +31,16 @@ export async function tx<T>(fn: (db: pg.PoolClient) => Promise<T>): Promise<T> {
     throw err
   } finally {
     client.release(broken)
+  }
+}
+
+/** On a fresh deploy the database may come up after us. */
+export async function waitForDb(seconds = 40) {
+  for (const end = Date.now() + seconds * 1000; ; await new Promise((r) => setTimeout(r, 1000))) {
+    try { return void await pool.query('SELECT 1') } catch (err) {
+      if (!isOutage(err) || Date.now() > end) throw err
+      console.log('waiting for postgres:', (err as Error).message)
+    }
   }
 }
 

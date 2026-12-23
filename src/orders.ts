@@ -4,7 +4,7 @@ import { newId } from './auth.ts'
 import { one, rows, tx, type Db } from './db.ts'
 import { AppError, badRequest, conflict, forbidden, notFound } from './errors.ts'
 import { distanceM, routeEtas, unassignedEtaSec, type Point } from './geo.ts'
-import { positionOf, refreshActive } from './locations.ts'
+import { activeOrders, positionOf, refreshActive } from './locations.ts'
 import { enqueueDispatch } from './queue.ts'
 import { publishOrder } from './tracking.ts'
 
@@ -163,11 +163,11 @@ export async function viewOrder(orderId: string, actor?: Actor) {
   if (actor) assertCanSee(actor, o)
 
   const live = !['DELIVERED', 'CANCELLED'].includes(o.status)
-  const position = live && o.rider_id ? await positionOf(o.rider_id) : null
+  const position = live && o.rider_id ? await positionOf(o.rider_id).catch(() => null) : null // no Redis: no position, but still an answer
   let seconds: number | null = null
   if (live) {
     if (o.rider_id) {
-      const route = await refreshActive(o.rider_id)
+      const route = await activeOrders(o.rider_id)
       seconds = routeEtas(position ?? { lat: o.lat, lng: o.lng }, route).get(o.id) ?? null
     } else {
       const cookedSec = o.accepted_at ? (Date.now() - o.accepted_at.getTime()) / 1000 : 0

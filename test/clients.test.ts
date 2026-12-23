@@ -42,8 +42,9 @@ it('answers 4xx, never 500, to hostile input', async () => {
     call('POST', '/api/orders', c, '[]', { 'content-type': 'application/json', 'idempotency-key': 'k' }),
     call('POST', '/api/orders', c, 'x'.repeat(300_000), { 'content-type': 'application/json', 'idempotency-key': 'k' }),
     call('GET', `/api/orders/${"'; DROP TABLE orders; --"}`, c), call('GET', '/api/orders?limit=9999', c),
+    call('POST', '/api/eval/actors', null, { riders: 1, near: { lat: 89, lng: 10 } }),
   ])
-  expect(all.map((a) => a.status)).toEqual([400, 400, 400, 400, 413, 404, 400])
+  expect(all.map((a) => a.status)).toEqual([400, 400, 400, 400, 413, 404, 400, 400])
   for (const a of all) expect(a.body.error.code).toEqual(expect.any(String))
 })
 

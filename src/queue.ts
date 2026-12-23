@@ -7,7 +7,8 @@ export type DispatchJob = { orderId: string } | { offerId: string }
 export const connection = { url: config.redisUrl, maxRetriesPerRequest: null }
 
 export const dispatchQueue = new Queue<DispatchJob>('dispatch', {
-  connection,
+  // Adding a job must fail fast when Redis is down, or the request that caused it would hang.
+  connection: { url: config.redisUrl, maxRetriesPerRequest: 1, enableOfflineQueue: false },
   prefix: config.prefix,
   // Nothing is kept or retried by the queue: the sweeper re-derives lost work from Postgres.
   defaultJobOptions: { removeOnComplete: true, removeOnFail: true },

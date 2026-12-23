@@ -1,3 +1,8 @@
+/** Postgres or Redis cannot be reached. The request may be fine, so the client should retry. */
+export const isOutage = (err: any) =>
+  ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', '57P01', '57P03'].includes(err?.code) ||
+  /isn't writeable|connection is closed|command timed out|max retries per request|connection terminated|exceeded when trying to connect/i.test(err?.message ?? '')
+
 export class AppError extends Error {
   status: number
   code: string

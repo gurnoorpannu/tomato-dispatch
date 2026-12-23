@@ -1,12 +1,13 @@
 import { buildApp } from './app.ts'
 import { ensureAdmin } from './auth.ts'
 import { config } from './config.ts'
-import { migrate, pool } from './db.ts'
+import { migrate, pool, waitForDb } from './db.ts'
 import { startWorker } from './dispatch.ts'
 import { dispatchQueue } from './queue.ts'
 import { redis, subscriber } from './redis.ts'
 import { closeStreams } from './sse.ts'
 
+await waitForDb()
 await migrate()
 await ensureAdmin()
 
@@ -24,8 +25,7 @@ async function stop(signal: string) {
   closeStreams()
   await app?.close()
   await stopWorker?.()
-  await dispatchQueue.close()
-  await Promise.allSettled([redis.quit(), subscriber.quit(), pool.end()])
+  await Promise.allSettled([dispatchQueue.close(), redis.quit(), subscriber.quit(), pool.end()])
   process.exit(0)
 }
 process.on('SIGTERM', () => stop('SIGTERM'))
