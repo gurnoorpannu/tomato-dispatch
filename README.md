@@ -188,7 +188,7 @@ Any OpenAI-compatible API works through `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API
 ## Deployment
 
 The live service runs on Railway in Singapore, with Railway's Postgres and Redis, from the `Dockerfile` and
-`railway.json` in this repo. Every push to `main` deploys. To run your own, set:
+`railway.json` in this repo. To run your own, set:
 
 `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` (long and random), `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`,
 `EVAL_HOOKS=true`, and optionally `LLM_API_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
