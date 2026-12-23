@@ -74,14 +74,23 @@ describe('with a model', () => {
 
   it('uses the tool results in a grounded answer', async () => {
     const { c, o } = await cooking()
-    script = [tool('get_order_status'), say('Your order was accepted and the restaurant is preparing it.')]
+    script = [say('Your order was accepted and the restaurant is preparing it.')]
     expect((await ask(c, 'Where is it?', o.id)).body).toMatchObject({ source: 'model', status: 'ACCEPTED' })
-    expect(JSON.parse(requests[1].messages.at(-1).content)).toMatchObject({ status: 'ACCEPTED' })
+    expect(requests).toHaveLength(1) // the facts are sent along, which saves quota
+    const facts = requests[0].messages.filter((m: any) => m.role === 'tool').map((m: any) => JSON.parse(m.content))
+    expect(facts).toMatchObject([{ status: 'ACCEPTED' }, { is_late: false }])
+  })
+  it('lets the model look up more', async () => {
+    const { c, o } = await cooking()
+    script = [tool('get_order_timeline'), say('The restaurant is preparing it.')]
+    expect((await ask(c, 'What happened so far?', o.id)).body.tools_used.map((t: any) => t.tool)).toContain('get_order_timeline')
+    expect(JSON.parse(requests[1].messages.at(-1).content).map((e: any) => e.step)).toEqual(['PLACED', 'PAYMENT_SUCCEEDED', 'ACCEPTED'])
   })
   it.each([
     ['an invented status', [tool('get_order_status'), say('Good news, it has been delivered!')]],
     ['an invented number', [tool('get_order_status'), say('The restaurant is preparing it. It arrives in 777 minutes.')]],
-    ['an answer without looking', [say('The restaurant is preparing it.')]],
+    ['a delivery time given as cooking time', [say('The restaurant is preparing it. It should be ready in about 27 minutes.')]],
+    ['a delay that does not exist', [say('The restaurant is preparing it and it is running late.')]],
     ['an outage', [500]],
   ])('replaces %s with the template', async (_name, replies) => {
     const { c, o } = await cooking()
@@ -103,6 +112,8 @@ it('grounding check', () => {
   const used = (late: boolean) => [{ tool: 'get_order_status', result: { eta_minutes: 12 } }, { tool: 'get_delay_analysis', result: { is_late: late } }]
   expect(isGrounded('It has not been delivered yet, it is not late and arrives in 12 minutes.', 'PICKED_UP', used(false))).toBe(true)
   expect(isGrounded('It will be delivered in 12 minutes and is not late.', 'PICKED_UP', used(false))).toBe(true)
+  expect(isGrounded('Your order was cancelled. A refund is pending.', 'CANCELLED', used(false))).toBe(true)
+  expect(isGrounded('Your order was cancelled. A refund will be processed shortly.', 'CANCELLED', used(false))).toBe(false)
   expect(isGrounded('It is on time.', 'PICKED_UP', used(true))).toBe(false)
   expect(isGrounded('It was cancelled.', 'DELIVERED', used(true))).toBe(false)
   expect(isGrounded('Your order is on the way.', 'DELIVERED', used(true))).toBe(false)
