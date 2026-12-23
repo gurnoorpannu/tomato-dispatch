@@ -137,6 +137,7 @@ export function isGrounded(text: string, status: Status, used: { tool: string; r
   const known = new Set((JSON.stringify(used).match(/\d+(\.\d+)?/g) ?? []).map(Number))
   if ((text.match(/\d+(\.\d+)?/g) ?? []).some((n) => !known.has(Number(n)))) return false
   const late = used.find((u) => u.tool === 'get_delay_analysis')?.result as { is_late: boolean } | undefined
+  if (late?.is_late && !/\b(late|delay|behind)/i.test(text)) return false // a late order must be called late
   if (late?.is_late && /\b(not (running )?late|on time|on schedule)\b/i.test(text)) return false
   if (late && !late.is_late && /\b(late|delay(ed)?)\b/i.test(text) && !/\b(not|no|isn't|on time|on schedule|without)\b/i.test(text)) return false
   if (/\brefund[^.]*\b(shortly|soon|today|tomorrow|within|(has|have) been (processed|issued|sent|completed))\b/i.test(text)) return false

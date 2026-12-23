@@ -114,6 +114,8 @@ it('grounding check', () => {
   expect(isGrounded('It will be delivered in 12 minutes and is not late.', 'PICKED_UP', used(false))).toBe(true)
   expect(isGrounded('Your order was cancelled. A refund is pending.', 'CANCELLED', used(false))).toBe(true)
   expect(isGrounded('Your order was cancelled. A refund will be processed shortly.', 'CANCELLED', used(false))).toBe(false)
+  expect(isGrounded('Your order is on the way.', 'PICKED_UP', used(true))).toBe(false)
+  expect(isGrounded('It is on the way but running late.', 'PICKED_UP', used(true))).toBe(true)
   expect(isGrounded('It is on time.', 'PICKED_UP', used(true))).toBe(false)
   expect(isGrounded('It was cancelled.', 'DELIVERED', used(true))).toBe(false)
   expect(isGrounded('Your order is on the way.', 'DELIVERED', used(true))).toBe(false)
