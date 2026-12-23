@@ -4,7 +4,8 @@ import { app, call, expectSound, until, useApp } from './helpers.ts'
 useApp()
 
 it('serves the page and its files without a token', async () => {
-  for (const [url, type] of [['/', 'text/html'], ['/live.js', 'javascript'], ['/live.css', 'text/css'], ['/leaflet.js', 'javascript']])
+  for (const [url, type] of [['/', 'text/html'], ['/live.js', 'javascript'], ['/live.css', 'text/css'], ['/leaflet.js', 'javascript'],
+    ['/icons/rider.png', 'image/png'], ['/icons/customer-table.png', 'image/png'], ['/icons/customer-waving.png', 'image/png'], ['/icons/bag.png', 'image/png'], ['/icons/restaurant.svg', 'image/svg+xml']])
     expect((await app.inject({ method: 'GET', url })).headers['content-type']).toContain(type)
 })
 

@@ -11,13 +11,19 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 }).addTo(map)
 const canvas = L.canvas({ padding: 0.3 })
-const icon = (kind) => L.divIcon({ className: 'mark', html: `<i class="${kind}"></i>`, iconSize: [24, 24] })
-const icons = { shop: icon('shop'), drop: icon('drop') }
+const icon = (kind, size, bottom = size / 2) => L.divIcon({ className: 'mark', html: `<i class="pin ${kind}"></i>`, iconSize: [size, size], iconAnchor: [size / 2, bottom] })
+// A restaurant stands above its spot, so riders who stop there do not hide it.
+const icons = { shop: icon('shop', 40, 48), drop: icon('drop', 32), waving: icon('drop waving', 44), rider: icon('rider', 38) }
+/** Two pictures of customers. The order id decides, so an order keeps its picture. */
+const customer = (id) => (id.charCodeAt(id.length - 1) % 2 ? icons.waving : icons.drop)
 
 const riders = new Map(), drops = new Map(), shops = new Map()
 let followed = true // until the viewer moves the map
 let areaKey = ''
 map.on('dragstart', () => { followed = false })
+let zooming = false // Leaflet moves the markers itself during a zoom
+map.on('zoomstart', () => { zooming = true })
+map.on('zoomend', () => { zooming = false })
 $('map').addEventListener('wheel', () => { followed = false }, { passive: true })
 
 /** Keep `store` equal to `items`: add, update and remove by id. */
@@ -32,22 +38,24 @@ function sync(store, items, add, update, remove) {
 }
 
 function drawMap(data) {
-  const blue = css('--rider'), panel = css('--panel')
-  const look = (r) => ({ color: r.busy ? panel : blue, weight: r.busy ? 2 : 3, fillColor: r.busy ? blue : panel, fillOpacity: 1 })
+  const blue = css('--rider')
   const ordersOf = Map.groupBy(data.orders.filter((o) => o.rider), (o) => o.rider)
 
   sync(riders, data.riders,
     (r) => {
-      const dot = L.circleMarker([r.lat, r.lng], { renderer: canvas, radius: 7, ...look(r) }).addTo(map)
+      const dot = L.marker([r.lat, r.lng], { icon: icons.rider, keyboard: false, zIndexOffset: 2000 }).addTo(map)
+      const pin = dot.getElement().firstElementChild
+      pin.classList.toggle('busy', r.busy)
       const line = L.polyline([], { renderer: canvas, color: blue, weight: 2, opacity: .6, interactive: false }).addTo(map)
-      const entry = { dot, line, from: r, to: r, at: 0, target: null, data: r }
+      const entry = { dot, pin, line, from: r, to: r, at: 0, target: null, data: r }
       dot.bindTooltip(() => `Rider ${entry.data.id}: ${entry.data.busy ? 'on a delivery' : 'free'}, ${entry.data.load} of ${entry.data.capacity} slots used`)
       return entry
     },
     (entry, r) => {
       const now = entry.dot.getLatLng()
       Object.assign(entry, { from: { lat: now.lat, lng: now.lng }, to: r, at: performance.now(), data: r })
-      entry.dot.setStyle(look(r))
+      entry.pin.classList.toggle('busy', r.busy)
+      if (Math.abs(r.lng - now.lng) > 1e-5) entry.pin.classList.toggle('west', r.lng < now.lng) // face the way they ride
     },
     (entry) => { entry.dot.remove(); entry.line.remove() })
   for (const [id, entry] of riders) {
@@ -58,13 +66,13 @@ function drawMap(data) {
 
   sync(drops, data.orders,
     (o) => {
-      const entry = { data: o, mark: L.marker([o.drop.lat, o.drop.lng], { icon: icons.drop, keyboard: false }).addTo(map) }
+      const entry = { data: o, mark: L.marker([o.drop.lat, o.drop.lng], { icon: customer(o.id), keyboard: false }).addTo(map) }
       entry.mark.bindTooltip(() => `Order ${entry.data.id}: ${statusWords(entry.data)}`)
       return entry
     },
     (entry, o) => { entry.data = o }, (entry) => entry.mark.remove())
   sync(shops, [...new Map(data.orders.map((o) => [o.restaurant, { id: o.restaurant, ...o.pickup }])).values()],
-    (s) => ({ mark: L.marker([s.lat, s.lng], { icon: icons.shop, keyboard: false }).addTo(map).bindTooltip(`Restaurant ${s.id}`) }),
+    (s) => ({ mark: L.marker([s.lat, s.lng], { icon: icons.shop, keyboard: false, zIndexOffset: 1000 }).addTo(map).bindTooltip(`Restaurant ${s.id}`) }),
     () => {}, (entry) => entry.mark.remove())
 
   const key = data.area ? `${data.area.lat.toFixed(1)},${data.area.lng.toFixed(1)}` : ''
@@ -80,7 +88,7 @@ function drawMap(data) {
 
 /** Glide between the last two positions instead of jumping once a second. */
 function frame(now) {
-  for (const entry of riders.values()) {
+  if (!zooming) for (const entry of riders.values()) {
     const share = calm.matches ? 1 : Math.min(1, (now - entry.at) / (POLL_MS * 1.1))
     const p = [entry.from.lat + (entry.to.lat - entry.from.lat) * share, entry.from.lng + (entry.to.lng - entry.from.lng) * share]
     entry.dot.setLatLng(p)
