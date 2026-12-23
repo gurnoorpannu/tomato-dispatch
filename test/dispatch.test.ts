@@ -160,8 +160,7 @@ it('a pile of unserved old orders does not starve a fresh one', async () => {
   await setStatus(d, first.id, 'PICKED_UP'); await setStatus(d, first.id, 'DELIVERED')
   await sweep()
   await offerFor(d, second.id, 3000)
-  await rows(`DELETE FROM dispatch_decisions WHERE order_id LIKE 'ord_old%'`)
-  await rows(`DELETE FROM orders WHERE id LIKE 'ord_old%'`)
+  await rows(`UPDATE orders SET status='CANCELLED' WHERE id LIKE 'ord_old%'`) // out of the way of later tests
 })
 
 it('strangers cannot act for a rider', async () => {
