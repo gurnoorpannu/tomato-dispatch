@@ -24,7 +24,7 @@ const Item = z.object({
   menu_item_id: z.string().max(100).optional(),
   name: z.string().min(1).max(200).optional(),
   quantity: z.int().min(1).max(100).default(1),
-  price: z.number().min(0).max(100_000).optional(),
+  price: z.number().min(0).max(10_000_000).optional(),
 })
 export const OrderBody = z.object({
   restaurant_id: z.string().min(1).max(100),
@@ -47,13 +47,13 @@ export const Order = z.object({
 export const StatusBody = z.object({ status: z.enum(STATUSES), reason: z.string().max(500).optional() })
   .meta({ examples: [{ status: 'ACCEPTED' }] })
 export const MenuBody = z.object({
-  items: z.array(z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(200), price: z.number().positive().max(100_000) })).max(500),
+  items: z.array(z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(200), price: z.number().positive().max(10_000_000) })).max(500),
 })
 
 export const Offers = z.object({
   offers: z.array(z.object({
     offer_id: z.string(), order_id: z.string(), distance_m: z.number(), batched: z.boolean(), expires_at: z.string(),
-    restaurant: z.object({ name: z.string(), lat: z.number(), lng: z.number() }),
+    restaurant: z.object({ name: z.string(), lat: z.number(), lng: z.number() }), drop: z.object({ lat: z.number(), lng: z.number() }),
   })),
 })
 export const OfferResult = z.object({ offer_id: z.string(), order_id: z.string(), rider_id: z.string(), status: z.string() })
@@ -68,32 +68,47 @@ export const EvalBody = z.object({
 export const AskBody = z.object({ question: z.string().trim().min(1).max(1000), order_id: z.string().max(100).optional() })
   .meta({ examples: [{ question: 'Where is my order?', order_id: 'ord_...' }] })
 
+/** Only for the docs: the webhook route checks the raw bytes itself. */
+export const webhookDocs = {
+  body: {
+    type: 'object', required: ['id', 'type', 'data'],
+    properties: {
+      id: { type: 'string' }, type: { type: 'string', enum: ['payment.succeeded'] },
+      data: { type: 'object', required: ['order_id', 'amount'], properties: { order_id: { type: 'string' }, amount: { type: 'number' } } },
+    },
+    example: { id: 'evt_1', type: 'payment.succeeded', data: { order_id: 'ord_...', amount: 240 } },
+  },
+  headers: { type: 'object', required: ['x-signature'], properties: { 'x-signature': { type: 'string', description: 't=<unix seconds>,v1=<hex HMAC>' } } },
+}
+
 /** Common spellings of the same field are accepted, then validated against one schema. */
 export function normalise(path: string, input: any): any {
   if (!input || typeof input !== 'object' || Array.isArray(input) || Buffer.isBuffer(input)) return input
-  const b = { ...input }
+  const b = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== null)) as any // null means not given
   const alias = (o: any, to: string, ...from: string[]) => {
     for (const f of from) if (f in o) { o[to] ??= o[f]; delete o[f] }
   }
   const point = (o: any) => { alias(o, 'lat', 'latitude'); alias(o, 'lng', 'longitude', 'lon', 'long') }
   if (path === '/api/orders') {
     alias(b, 'restaurant_id', 'restaurantId')
-    alias(b, 'delivery', 'delivery_location', 'deliveryLocation', 'delivery_address', 'deliveryAddress', 'drop', 'dropoff', 'location', 'address')
+    alias(b, 'delivery', 'delivery_location', 'deliveryLocation', 'delivery_address', 'deliveryAddress', 'drop', 'dropoff', 'location', 'customer_location', 'customerLocation', 'address')
     if (typeof b.delivery === 'string') b.delivery = { address: b.delivery }
     point(b)
     if (b.delivery === undefined && b.lat !== undefined) b.delivery = { lat: b.lat, lng: b.lng }
     if (b.delivery && typeof b.delivery === 'object') point((b.delivery = { ...b.delivery }))
     if (Array.isArray(b.items))
       b.items = b.items.map((i: any) => {
+        if (typeof i === 'string') return { name: i }
         if (!i || typeof i !== 'object') return i
         const item = { ...i }
         alias(item, 'menu_item_id', 'menuItemId', 'item_id', 'id', 'sku')
+        if (typeof item.menu_item_id === 'number') item.menu_item_id = String(item.menu_item_id)
         alias(item, 'quantity', 'qty')
         alias(item, 'price', 'unit_price', 'unitPrice')
         return item
       })
   } else if (path === '/api/orders/:id/status') {
-    if (typeof b.status === 'string') b.status = b.status.toUpperCase().replace('CANCELED', 'CANCELLED')
+    if (typeof b.status === 'string') b.status = b.status.trim().toUpperCase().replace(/[\s-]+/g, '_').replace('CANCELED', 'CANCELLED')
   } else if (path === '/api/riders/:id/location') {
     if (b.location && typeof b.location === 'object') Object.assign(b, b.location)
     point(b)

@@ -14,7 +14,7 @@ import { one, pool, rows } from './db.ts'
 import { analyseDelay, delayReport } from './delays.ts'
 import { acceptOffer, declineOffer, liveOffers } from './dispatch.ts'
 import { AppError, forbidden, notFound } from './errors.ts'
-import { startDemo } from './demo.ts'
+import { demoFinished, startDemo } from './demo.ts'
 import { createEvalActors } from './evalActors.ts'
 import { live } from './live.ts'
 import { positionOf, recordPing } from './locations.ts'
@@ -47,6 +47,12 @@ export async function buildApp() {
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
 
+  // Many clients send a JSON content type even when there is nothing to send, as with accepting an offer.
+  const parseJson = app.getDefaultJsonParser('error', 'error')
+  app.removeContentTypeParser('application/json')
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) =>
+    body === '' ? done(null, undefined) : parseJson(req, body as string, done))
+
   const fail = (req: FastifyRequest, code: string, message: string, details?: unknown) =>
     ({ error: { code, message, ...(details !== undefined && { details }), request_id: req.id } })
 
@@ -58,6 +64,8 @@ export async function buildApp() {
       }))))
     if (err.statusCode >= 400 && err.statusCode < 500)
       return reply.code(err.statusCode).send(fail(req, err.statusCode === 429 ? 'RATE_LIMITED' : (err.code ?? 'BAD_REQUEST'), err.message))
+    if (err.code === '22021' || err.code === '22P05') // Postgres cannot store these characters
+      return reply.code(400).send(fail(req, 'INVALID_TEXT', 'The request contains characters that are not allowed'))
     req.log.error(err)
     return reply.code(500).send(fail(req, 'INTERNAL_ERROR', 'Something went wrong on our side'))
   })
@@ -73,7 +81,10 @@ export async function buildApp() {
       },
       components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
     },
-    transform: jsonSchemaTransform,
+    transform: (route) => {
+      const out = jsonSchemaTransform(route as Parameters<typeof jsonSchemaTransform>[0])
+      return route.url === '/api/payments/webhook' ? { ...out, schema: { ...(out.schema as object), ...S.webhookDocs } } : out
+    },
   })
   await app.register(swaggerUi, { routePrefix: '/docs' })
 
@@ -87,7 +98,7 @@ export async function buildApp() {
   app.addHook('preValidation', async (req) => { req.body = S.normalise(req.routeOptions.url ?? '', req.body) })
 
   let closing = false
-  app.addHook('preClose', async () => { closing = true })
+  app.addHook('preClose', async () => { closing = true; await demoFinished() })
 
   const token = (id: string, role: Role) => app.jwt.sign({ sub: id, role })
 
@@ -211,6 +222,7 @@ export async function buildApp() {
       offers: (await liveOffers(req.params.id)).map((f) => ({
         offer_id: f.offer_id, order_id: f.order_id, distance_m: f.distance_m, batched: f.batched,
         expires_at: f.expires_at.toISOString(), restaurant: { name: f.restaurant_name, lat: f.lat, lng: f.lng },
+        drop: { lat: f.drop_lat, lng: f.drop_lng },
       })),
     }))
     const offerRoute = (summary: string) =>

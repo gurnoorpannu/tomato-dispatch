@@ -186,7 +186,8 @@ export async function declineOffer(actor: Actor, riderId: string, offerId: strin
 }
 
 export const liveOffers = (riderId: string) => rows(
-  `SELECT f.id AS offer_id, f.order_id, f.distance_m, f.batched, f.expires_at, r.name AS restaurant_name, r.lat, r.lng
+  `SELECT f.id AS offer_id, f.order_id, f.distance_m, f.batched, f.expires_at, r.name AS restaurant_name, r.lat, r.lng,
+          o.drop_lat, o.drop_lng
      FROM offers f JOIN orders o ON o.id=f.order_id JOIN restaurants r ON r.id=o.restaurant_id
     WHERE f.rider_id=$1 AND f.status='PENDING' AND f.expires_at > clock_timestamp() ORDER BY f.created_at`, [riderId])
 
