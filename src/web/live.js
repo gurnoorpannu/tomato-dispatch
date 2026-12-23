@@ -13,7 +13,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 const canvas = L.canvas({ padding: 0.3 })
 const icon = (kind, size, bottom = size / 2) => L.divIcon({ className: 'mark', html: `<i class="pin ${kind}"></i>`, iconSize: [size, size], iconAnchor: [size / 2, bottom] })
 // A restaurant stands above its spot, so riders who stop there do not hide it.
-const icons = { shop: icon('shop', 40, 48), drop: icon('drop', 32), waving: icon('drop waving', 44), rider: icon('rider', 38) }
+const icons = { shop: icon('shop', 58, 68), drop: icon('drop', 46), waving: icon('drop waving', 62), rider: icon('rider', 38) }
 /** Two pictures of customers. The order id decides, so an order keeps its picture. */
 const customer = (id) => (id.charCodeAt(id.length - 1) % 2 ? icons.waving : icons.drop)
 
