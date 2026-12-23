@@ -164,15 +164,17 @@ The first message has type `snapshot`. The stream ends after DELIVERED or CANCEL
 
 ## AI support
 
-`POST /api/support/ask` with `{"question", "order_id"?}`. The model may only call three read-only tools (status, delay
-analysis, timeline). The server fixes the order id, so a question cannot reach somebody else's order.
+`POST /api/support/ask` with `{"question", "order_id"?}`. The model may only use three read-only tools (status, delay
+analysis, timeline). The server fixes the order id, so a question cannot reach somebody else's order. It also sends the
+first two results along with the question, so most answers need one model call, which matters on a free quota.
 
 The delay reason is calculated from timestamps, not guessed by the model: each step is compared with its allowance
 and the one that lost the most time is the cause. Ops see the same classification at `GET /api/ops/delays`.
 
-Every model answer is checked before it is sent. If it claims a status other than the real one, or contains a number
-that no tool returned, it is dropped and a template with the same facts is used. The same happens without an API key,
-on an outage or when the free quota is used up; `source` in the response says which one answered.
+Every model answer is checked before it is sent. If it claims a status other than the real one, contains a number
+that no tool returned, or promises a refund date, it is dropped and a template with the same facts is used. The same
+happens without an API key, on an outage or when the free quota is used up; `source` in the response says which one
+answered.
 
 Any OpenAI-compatible API works through `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`.
 

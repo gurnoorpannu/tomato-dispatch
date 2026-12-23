@@ -24,6 +24,10 @@ from Redis alone. Otherwise emptying Redis would make every rider look lost and 
 
 ## What broke
 
+- **The real model did what the scripted one in the tests never did.** It read the delivery time as cooking time ("ready
+  in 27 minutes"), and told to ignore its rules it answered "Your order was delivered" for food still in the kitchen.
+  The check caught the second but not the first; it now catches both. Each question also took two or three calls, so the
+  free limit of 10 a minute was gone after four questions. The facts are now sent with the question: one call, 0.6 s.
 - **Riders who had left hid the ones who were online.** Dispatch asked Redis for the 200 nearest riders and then dropped
   the offline ones. After a few test runs in the same place, all 200 could be offline and an order found nobody. Found
   by reading the code; the search now widens until it has enough online riders.
