@@ -11,7 +11,7 @@ Node 24, TypeScript, Fastify, Postgres, Redis, BullMQ. One deployable, `/docs` f
 
 ## See it
 
-Open the [live map](https://tomato-dispatch-production.up.railway.app) and press **Run a demo**. For about 80 seconds, 30 riders deliver 40 orders on a live map, next to a feed of
+Open the [live map](https://tomato-dispatch-production.up.railway.app) and press **Run a demo**. For one to two minutes, 30 riders deliver 40 orders on a live map, next to a feed of
 what the dispatcher decides and a recount of its two guarantees. The demo uses the public API with ordinary tokens
 and signed webhooks. Its riders follow the real streets of Mysuru, found with A* on road data stored in this repo. The page exists only where `EVAL_HOOKS` is on, and shows shortened ids and no personal data.
 
@@ -51,6 +51,9 @@ Or `docker compose up --build`. The schema is created on startup.
 | `./scripts/crash-test.sh` | Kills the server with `kill -9` twice during a load run and checks that nothing is lost |
 
 ## How it fits together
+
+The full picture, with the order flow, data model and failure cases, is in [ARCHITECTURE.md](ARCHITECTURE.md). Why it is
+built this way, and what broke, is in [DECISIONS.md](DECISIONS.md).
 
 ```mermaid
 flowchart LR
