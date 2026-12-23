@@ -2,6 +2,8 @@
  * Load simulator. Talks only to the public API, like a real client, and checks the
  * results from the outside.
  *
+ * Several URLs, separated by commas, spread the calls over several instances.
+ *
  *   node scripts/simulate.ts --orders 200 --riders 100 --seconds 60 --url http://localhost:3000
  */
 import { createHmac, randomUUID } from 'node:crypto'
@@ -15,6 +17,8 @@ const { values: v } = parseArgs({ options: {
   trip: { type: 'string', default: '4' }, grace: { type: 'string', default: '60' },
 } })
 const ORDERS = +v.orders, RIDERS = +v.riders, SECONDS = +v.seconds, CAPACITY = +v.capacity, TRIP_MS = +v.trip * 1000
+const servers = v.url.split(',')
+const server = () => servers[Math.floor(Math.random() * servers.length)]
 const secret = process.env.PAYMENT_WEBHOOK_SECRET ?? 'whsec_aiopen_r2_test'
 // A fresh spot on the map per run, so leftovers of an earlier run cannot interfere.
 const near = { lat: 12.9 + Math.random() * 4, lng: 76 + Math.random() * 3 }
@@ -28,7 +32,7 @@ const failures: Record<string, number> = {}
 async function callOnce(name: string, method: string, path: string, who?: Who | null, body?: unknown, headers: Record<string, string> = {}) {
   const began = performance.now()
   try {
-    const res = await fetch(v.url + path, {
+    const res = await fetch(server() + path, {
       method, signal: AbortSignal.timeout(15_000),
       headers: { ...(body !== undefined && { 'content-type': 'application/json' }), ...(who && { authorization: `Bearer ${who.token}` }), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
@@ -90,7 +94,7 @@ async function placeOrder(i: number) {
 
 async function follow(customer: Who, id: string) {
   try {
-    const res = await fetch(`${v.url}/api/orders/${id}/track`, { headers: { authorization: `Bearer ${customer.token}` } })
+    const res = await fetch(`${server()}/api/orders/${id}/track`, { headers: { authorization: `Bearer ${customer.token}` } })
     let text = ''
     for await (const chunk of res.body!.pipeThrough(new TextDecoderStream())) {
       const parts = (text + chunk).split('\n\n')
