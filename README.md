@@ -1,5 +1,7 @@
 # Tomato Dispatch
 
+[![ci](https://github.com/gurnoorpannu/tomato-dispatch/actions/workflows/ci.yml/badge.svg)](https://github.com/gurnoorpannu/tomato-dispatch/actions/workflows/ci.yml)
+
 Backend for a food delivery service: when food is ready, the nearest free rider gets the order within
 seconds, never two riders for one order, and the customer watches the rider move with a live ETA.
 
@@ -41,6 +43,8 @@ Or `docker compose up --build`. The schema is created on startup.
 | `npm test` | Integration tests against real Postgres and Redis, including the dispatch races |
 | `npm run simulate` | 200 orders and 100 moving riders over the public API, checked from the outside |
 | `npm run simulate -- --orders 300 --seconds 120 --url https://...` | The evaluation load, against any deployment |
+| `./scripts/cluster-test.sh` | Two instances share a load run while all of Redis is wiped halfway |
+| `node scripts/bench-pings.ts` | Location pings per second on one instance |
 | `./scripts/crash-test.sh` | Kills the server with `kill -9` twice during a load run and checks that nothing is lost |
 
 ## How it fits together
@@ -66,6 +70,19 @@ with their next ping and the sweeper refills the queue.
 
 API and worker run together by default. `ROLE=api` and `ROLE=worker` split them.
 
+## Measured
+
+On an Apple Silicon laptop, with the load generator on the same machine. Every run ends with a recount of double
+assignments and overloaded riders from the outside and in the database; all were zero.
+
+| Run | Result |
+|---|---|
+| 200 orders, 100 riders | 200 delivered, READY to offer seen by a rider: p50 0.5 s, p95 1.1 s with riders polling about once a second |
+| 300 orders in 60 s, 100 riders | No double assignment, no failed calls, API p95 under 10 ms |
+| 120 orders, server killed twice with `kill -9` | 120 delivered |
+| 150 orders over two instances, all of Redis wiped halfway | 150 delivered, no failed calls |
+| Location pings, one instance, 5,000 riders | About 19,500 a second, p99 7 ms. The brief's load of 100 riders is 20 a second |
+
 ## The three questions
 
 **How is double assignment prevented?** By the database, not by the worker being careful:
@@ -82,7 +99,7 @@ fails even if the timer job has not run yet.
 
 **How do location writes scale?** A ping overwrites one GEO entry and one timestamp in a single Redis round trip and
 never writes to Postgres, so storage depends on the number of riders and not on the number of pings. 5,000 riders
-pinging every 5 seconds is 1,000 pings a second. Whether a rider is online is checked at query time from that
+pinging every 5 seconds is 1,000 pings a second, about a twentieth of what one instance took in our benchmark. Whether a rider is online is checked at query time from that
 timestamp, so it does not depend on a cleanup job.
 
 ## API notes
@@ -125,6 +142,7 @@ The first message has type `snapshot`. The stream ends after DELIVERED or CANCEL
 | After payment | The order stays PLACED with `payment_status: PAID`, and the restaurant then accepts it |
 | Repeated webhook event | `200` with `"outcome": "duplicate"` and no effect, so the provider stops retrying. Bad or older than 5 minutes signatures get `401` |
 | Same idempotency key again | `200` with the original order. With a different body: `422` |
+| Other client habits | A JSON header with an empty body, `null` for a missing field, item names as plain strings, status in any case |
 | Do test riders start online? | Yes, near `near`, until they have been silent for 60 seconds |
 | A rider misses pings but is not offline yet | After 20 seconds of silence they are asked only if no rider with a fresh position can take the order |
 | Nobody accepts | Riders who have not been asked come first, then the order goes round again |
