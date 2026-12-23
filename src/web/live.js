@@ -37,6 +37,44 @@ function sync(store, items, add, update, remove) {
   for (const [id, entry] of store) if (!alive.has(id)) { remove(entry); store.delete(id) }
 }
 
+/** A way by road with the distance from its start at every corner, in metres. */
+function measure(points) {
+  const kx = 111320 * Math.cos(points[0][0] * Math.PI / 180), ky = 111320
+  const at = [0]
+  for (let i = 1; i < points.length; i++)
+    at.push(at[i - 1] + Math.hypot((points[i][0] - points[i - 1][0]) * ky, (points[i][1] - points[i - 1][1]) * kx))
+  return { points, at, kx, ky }
+}
+/** Where on the way a position is, and how far beside it. */
+function locate({ points, at, kx, ky }, p) {
+  let best = { m: 0, off: Infinity }
+  for (let i = 0; i < points.length; i++) {
+    const [a, b] = [points[i], points[i + 1] ?? points[i]]
+    const dx = (b[1] - a[1]) * kx, dy = (b[0] - a[0]) * ky, x = (p.lng - a[1]) * kx, y = (p.lat - a[0]) * ky
+    const length = dx * dx + dy * dy
+    const t = length ? Math.max(0, Math.min(1, (x * dx + y * dy) / length)) : 0
+    const off = Math.hypot(x - t * dx, y - t * dy)
+    if (off < best.off) best = { m: at[i] + t * Math.sqrt(length), off }
+  }
+  return best
+}
+/** The rest of the way from `m` metres on, starting with that exact position. */
+function rest({ points, at }, m) {
+  const i = at.findIndex((x) => x > m)
+  if (i < 1) return i === 0 ? points : [points.at(-1)]
+  const t = (m - at[i - 1]) / (at[i] - at[i - 1]), [a, b] = [points[i - 1], points[i]]
+  return [[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ...points.slice(i)]
+}
+/** The stretch driven since the last update, if both ends are on a known way. */
+function stretch(ways, from, to) {
+  for (const way of ways) {
+    if (!way) continue
+    const [a, b] = [locate(way, from), locate(way, to)]
+    if (a.off < 25 && b.off < 25 && b.m >= a.m) return { way, from: a.m, to: b.m }
+  }
+  return null
+}
+
 function drawMap(data) {
   const blue = css('--rider')
   const ordersOf = Map.groupBy(data.orders.filter((o) => o.rider), (o) => o.rider)
@@ -46,14 +84,16 @@ function drawMap(data) {
       const dot = L.marker([r.lat, r.lng], { icon: icons.rider, keyboard: false, zIndexOffset: 2000 }).addTo(map)
       const pin = dot.getElement().firstElementChild
       pin.classList.toggle('busy', r.busy)
-      const line = L.polyline([], { renderer: canvas, color: blue, weight: 2, opacity: .6, interactive: false }).addTo(map)
-      const entry = { dot, pin, line, from: r, to: r, at: 0, target: null, data: r }
+      const line = L.polyline([], { renderer: canvas, color: blue, weight: 4, opacity: .65, interactive: false }).addTo(map)
+      const entry = { dot, pin, line, from: r, to: r, at: 0, target: null, data: r, way: r.way && measure(r.way), drive: null }
       dot.bindTooltip(() => `Rider ${entry.data.id}: ${entry.data.busy ? 'on a delivery' : 'free'}, ${entry.data.load} of ${entry.data.capacity} slots used`)
       return entry
     },
     (entry, r) => {
       const now = entry.dot.getLatLng()
-      Object.assign(entry, { from: { lat: now.lat, lng: now.lng }, to: r, at: performance.now(), data: r })
+      const way = r.way && measure(r.way)
+      const drive = stretch([way, entry.way], now, r) // the old way too: the rider may just have arrived
+      Object.assign(entry, { from: { lat: now.lat, lng: now.lng }, to: r, at: performance.now(), data: r, way, drive })
       entry.pin.classList.toggle('busy', r.busy)
       if (Math.abs(r.lng - now.lng) > 1e-5) entry.pin.classList.toggle('west', r.lng < now.lng) // face the way they ride
     },
@@ -86,13 +126,15 @@ function drawMap(data) {
   }
 }
 
-/** Glide between the last two positions instead of jumping once a second. */
+/** Glide between the last two positions instead of jumping once a second, along the road where it is known. */
 function frame(now) {
   if (!zooming) for (const entry of riders.values()) {
     const share = calm.matches ? 1 : Math.min(1, (now - entry.at) / (POLL_MS * 1.1))
-    const p = [entry.from.lat + (entry.to.lat - entry.from.lat) * share, entry.from.lng + (entry.to.lng - entry.from.lng) * share]
+    const { drive, way, target } = entry
+    const ahead = drive && rest(drive.way, drive.from + (drive.to - drive.from) * share)
+    const p = ahead ? ahead[0] : [entry.from.lat + (entry.to.lat - entry.from.lat) * share, entry.from.lng + (entry.to.lng - entry.from.lng) * share]
     entry.dot.setLatLng(p)
-    entry.line.setLatLngs(entry.target ? [p, [entry.target.lat, entry.target.lng]] : [])
+    entry.line.setLatLngs(!target ? [] : drive && drive.way === way ? ahead : way ? [p, ...rest(way, locate(way, entry.to).m)] : [p, [target.lat, target.lng]])
   }
   requestAnimationFrame(frame)
 }

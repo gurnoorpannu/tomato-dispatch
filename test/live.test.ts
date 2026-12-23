@@ -23,6 +23,7 @@ it('runs one demo at a time and shows it without full ids', async () => {
   expect(live.demo.running).toBe(true)
   expect(live.riders).toHaveLength(30)
   expect(live.orders.length).toBeGreaterThan(0)
+  expect(live.riders.filter((r: any) => r.way?.length > 1).length).toBeGreaterThan(0) // riders on a job follow streets
   expect(live.feed.map((e: any) => e.type)).toContain('ASSIGNED')
   expect(JSON.stringify(live)).not.toMatch(/(ord|rid|res|cus)_/)
   await expectSound()

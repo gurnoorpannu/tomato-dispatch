@@ -1,8 +1,9 @@
 import { rows } from './db.ts'
-import { DEMO_CENTRE, demoState } from './demo.ts'
+import { demoState, demoWays } from './demo.ts'
 import type { Point } from './geo.ts'
 import { allOnline } from './locations.ts'
 import { stats } from './ops.ts'
+import { DEMO_CENTRE } from './roads.ts'
 
 /** Many viewers share one computation; a failure is not remembered. */
 function cached<T>(ms: number, fn: () => Promise<T>) {
@@ -47,7 +48,7 @@ function feedLine(e: any) {
 }
 
 export const live = cached(900, async () => {
-  const [online, orders, events, all, demo] = await Promise.all([
+  const [online, orders, events, all, demo, ways] = await Promise.all([
     allOnline(),
     rows(`SELECT o.id, o.status, o.rider_id, o.drop_lat, o.drop_lng, o.restaurant_id, r.lat, r.lng
             FROM orders o JOIN restaurants r ON r.id=o.restaurant_id
@@ -65,6 +66,7 @@ export const live = cached(900, async () => {
            ORDER BY e.id DESC LIMIT 200`),
     totals(),
     demoState(),
+    demoWays(),
   ])
   const centre = demo.running ? DEMO_CENTRE : busiest([
     ...orders.map((o) => ({ lat: o.lat, lng: o.lng, weight: 5 })), ...online.map((r) => ({ ...r, weight: 1 }))])
@@ -82,6 +84,7 @@ export const live = cached(900, async () => {
     demo,
     riders: riders.map((r) => ({
       id: short(r.id), lat: r.lat, lng: r.lng, busy: carrying.has(r.id), load: loads.get(r.id)?.load ?? 0, capacity: loads.get(r.id)?.capacity ?? 0,
+      way: ways.get(r.id) ?? null, // only demo riders tell which streets they take
     })),
     orders: shown.map((o) => ({
       id: short(o.id), status: o.status, rider: short(o.rider_id), restaurant: short(o.restaurant_id),
