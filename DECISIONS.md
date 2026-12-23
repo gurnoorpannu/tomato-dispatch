@@ -19,8 +19,17 @@ offers. The queue makes dispatch fast, the sweeper makes it certain.
 **A template behind the model.** Free model quotas are small (Groq lists 100 requests a day for the default model), and
 the live link must work for weeks. Support has to be correct without the model; the model makes it read better.
 
+**A vanished rider loses the order only if someone else can take it.** The silence is noted in Postgres and not derived
+from Redis alone. Otherwise emptying Redis would make every rider look lost and take away orders that are going fine.
+
 ## What broke
 
+- **Riders who had left hid the ones who were online.** Dispatch asked Redis for the 200 nearest riders and then dropped
+  the offline ones. After a few test runs in the same place, all 200 could be offline and an order found nobody. Found
+  by reading the code; the search now widens until it has enough online riders.
+- **"Redis is disposable" was only half true.** Emptying Redis was tested, stopping it was not. With Redis stopped, almost
+  every request hung, even reading an order. The client libraries queue commands while disconnected; they now fail at
+  once, and orders fall back to Postgres. `scripts/outage-test.ts` covers it.
 - **One of 300 orders was not delivered in the first load run.** The offer history showed two simulated riders in a row
   ignoring it for 30 seconds each, and a third offer open when the run ended. Dispatch was right and the simulator gave
   up too early. It now ignores each order at most once.

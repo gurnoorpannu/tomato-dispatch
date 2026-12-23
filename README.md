@@ -44,6 +44,7 @@ Or `docker compose up --build`. The schema is created on startup.
 | `npm run simulate` | 200 orders and 100 moving riders over the public API, checked from the outside |
 | `npm run simulate -- --orders 300 --seconds 120 --url https://...` | The evaluation load, against any deployment |
 | `./scripts/cluster-test.sh` | Two instances share a load run while all of Redis is wiped halfway |
+| `node scripts/outage-test.ts` | Stops Redis in the middle of an order: requests must keep answering, and the waiting order must be delivered once Redis is back |
 | `node scripts/bench-pings.ts` | Location pings per second on one instance |
 | `./scripts/crash-test.sh` | Kills the server with `kill -9` twice during a load run and checks that nothing is lost |
 
@@ -66,7 +67,8 @@ flowchart LR
 
 **Postgres decides, Redis is disposable.** Who owns an order, who was offered it and how full a rider is are all
 decided in Postgres transactions. Redis holds positions, the queue and pub/sub. If it is emptied, riders reappear
-with their next ping and the sweeper refills the queue.
+with their next ping and the sweeper refills the queue. If it is down, orders are served from Postgres and pings get
+`503` with `Retry-After`.
 
 API and worker run together by default. `ROLE=api` and `ROLE=worker` split them.
 
@@ -81,6 +83,7 @@ assignments and overloaded riders from the outside and in the database; all were
 | 300 orders in 55 s, 100 riders | 300 delivered, no failed calls, p95 11 ms or less for order, status, accept and ping calls |
 | 120 orders, server killed twice with `kill -9` | 120 delivered |
 | 150 orders over two instances, all of Redis wiped halfway | 150 delivered, no failed calls |
+| Redis stopped in the middle of an order | Reading, placing, paying and status changes answer in under 20 ms; the waiting order is offered once Redis is back |
 | Location pings, one instance, 5,000 riders | About 19,500 a second, p99 7 ms. The brief's load of 100 riders is 20 a second |
 
 ## The three questions
@@ -121,7 +124,8 @@ Interactive docs are at `/docs`. All errors look like
 Admins may do any of these. Everything else returns `409 ILLEGAL_TRANSITION`, including repeating the current status.
 Cancelling a paid order sets `payment_status` to `REFUND_PENDING`.
 
-**Tracking** (`GET /api/orders/:id/track`, Server-Sent Events, token in the `Authorization` header). Every `data:` line
+**Tracking** (`GET /api/orders/:id/track`, Server-Sent Events, token in the `Authorization` header, or as
+`?access_token=` for the browser's `EventSource`, which cannot send headers). Every `data:` line
 is a complete picture, so a missed message does no harm:
 
 ```json
@@ -145,6 +149,7 @@ The first message has type `snapshot`. The stream ends after DELIVERED or CANCEL
 | Other client habits | A JSON header with an empty body, `null` for a missing field, item names as plain strings, status in any case |
 | Do test riders start online? | Yes, near `near`, until they have been silent for 60 seconds |
 | A rider misses pings but is not offline yet | After 20 seconds of silence they are asked only if no rider with a fresh position can take the order |
+| A rider accepts and then vanishes | After about 5 minutes without a ping (`RIDER_LOST_SECONDS` after going offline) an order they have not picked up goes to another rider, but only if one nearby is free |
 | Nobody accepts | Riders who have not been asked come first, then the order goes round again |
 
 ## Dispatch extras
@@ -182,7 +187,8 @@ All settings are in [src/config.ts](src/config.ts).
 
 ## Known limits
 
-- A rider who goes silent after accepting keeps the order; there is no automatic reassignment.
+- A rider who goes silent after picking the food up keeps the order, because only they can deliver it.
+- While Redis is down, orders and payments work, but new offers and live tracking wait until it is back.
 - ETA uses straight-line distance with a road factor and an average speed, not real traffic.
 - Refunds are marked as pending but not sent anywhere, because the payment provider is a mock.
 
