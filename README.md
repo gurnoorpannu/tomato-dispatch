@@ -13,7 +13,7 @@ Node 24, TypeScript, Fastify, Postgres, Redis, BullMQ. One deployable, `/docs` f
 
 Open the [live map](https://tomato-dispatch-production.up.railway.app) and press **Run a demo**. For about 80 seconds, 30 riders deliver 40 orders on a live map, next to a feed of
 what the dispatcher decides and a recount of its two guarantees. The demo uses the public API with ordinary tokens
-and signed webhooks. The page exists only where `EVAL_HOOKS` is on, and shows shortened ids and no personal data.
+and signed webhooks. Its riders follow the real streets of Mysuru, found with A* on road data stored in this repo. The page exists only where `EVAL_HOOKS` is on, and shows shortened ids and no personal data.
 
 ## Try the API in one minute
 
@@ -199,7 +199,11 @@ All settings are in [src/config.ts](src/config.ts).
 
 - A rider who goes silent after picking the food up keeps the order, because only they can deliver it.
 - While Redis is down, orders and payments work, but new offers and live tracking wait until it is back.
-- ETA uses straight-line distance with a road factor and an average speed, not real traffic.
+- ETA uses straight-line distance with a road factor of 1.35 and an average speed, not real traffic. On 300 random trips
+  over the streets of the demo area, the way by road was 1.32 times the straight line (median).
 - Refunds are marked as pending but not sent anywhere, because the payment provider is a mock.
+
+Map and road data (`src/roads.json`, made by `scripts/build-roads.ts`) © OpenStreetMap contributors,
+[ODbL](https://www.openstreetmap.org/copyright).
 
 [DECISIONS.md](DECISIONS.md) records the choices, what broke and where AI helped.
