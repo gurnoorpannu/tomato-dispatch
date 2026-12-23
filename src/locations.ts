@@ -24,9 +24,8 @@ export async function recordPing(riderId: string, p: Point): Promise<ActiveOrder
   return cached ? JSON.parse(cached) : refreshActive(riderId)
 }
 
-/** Rebuild the cached list after an assignment or status change. Short TTL bounds staleness. */
-export async function refreshActive(riderId: string): Promise<ActiveOrder[]> {
-  const list = (await rows(
+export async function activeOrders(riderId: string): Promise<ActiveOrder[]> {
+  return (await rows(
     `SELECT o.id, o.status, o.drop_lat, o.drop_lng, r.lat, r.lng
        FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
       WHERE o.rider_id = $1 AND o.status IN ('READY','PICKED_UP') ORDER BY o.assigned_at`, [riderId]))
@@ -34,6 +33,10 @@ export async function refreshActive(riderId: string): Promise<ActiveOrder[]> {
       id: o.id, status: o.status, picked: o.status === 'PICKED_UP',
       pickup: { lat: o.lat, lng: o.lng }, drop: { lat: o.drop_lat, lng: o.drop_lng },
     }))
+}
+/** Rebuild the cached list after an assignment or status change. Short TTL bounds staleness. */
+export async function refreshActive(riderId: string) {
+  const list = await activeOrders(riderId)
   await redis.set(keys.active(riderId), JSON.stringify(list), 'EX', 20)
   return list
 }
@@ -59,15 +62,27 @@ export async function positionOf(riderId: string): Promise<RiderPosition | null>
 
 /** Online riders around a point, nearest first. Silence is checked here, not left to the cleanup. */
 export async function nearestOnline(p: Point, radiusM: number, limit = 200) {
-  const hits = (await redis.geosearch(
-    keys.geo, 'FROMLONLAT', p.lng, p.lat, 'BYRADIUS', radiusM, 'm', 'ASC', 'COUNT', limit, 'WITHDIST',
-  )) as [string, string][]
-  if (!hits.length) return []
-  const seen = await redis.zmscore(keys.seen, ...hits.map((h) => h[0]))
+  // Riders who left stay in the index for a while. When they crowd out the ones who are online, look at more.
+  for (let count = limit; ; count *= 5) {
+    const hits = (await redis.geosearch(
+      keys.geo, 'FROMLONLAT', p.lng, p.lat, 'BYRADIUS', radiusM, 'm', 'ASC', 'COUNT', count, 'WITHDIST',
+    )) as [string, string][]
+    if (!hits.length) return []
+    const seen = await redis.zmscore(keys.seen, ...hits.map((h) => h[0]))
+    const min = cutoff()
+    const online = hits
+      .map(([id, d], i) => ({ id, distance_m: Math.round(Number(d)), seen: Number(seen[i] ?? 0) }))
+      .filter((r) => r.seen >= min)
+    if (online.length >= limit || hits.length < count) return online.slice(0, limit)
+  }
+}
+
+/** Which of these riders count as offline right now. */
+export async function silentAmong(riderIds: string[]) {
+  if (!riderIds.length) return new Set<string>()
+  const seen = await redis.zmscore(keys.seen, ...riderIds)
   const min = cutoff()
-  return hits
-    .map(([id, d], i) => ({ id, distance_m: Math.round(Number(d)), seen: Number(seen[i] ?? 0) }))
-    .filter((r) => r.seen >= min)
+  return new Set(riderIds.filter((_, i) => Number(seen[i] ?? 0) < min))
 }
 
 export async function allOnline() {

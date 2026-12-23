@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { dispatchOrder, expireOffer } from '../src/dispatch.ts'
 import { rows } from '../src/db.ts'
+import { nearestOnline } from '../src/locations.ts'
+import { keys, redis } from '../src/redis.ts'
 import { accept, actors, call, expectSound, offerFor, offersOf, ping, readyOrder, setStatus, sleep, until, useApp } from './helpers.ts'
 
 useApp()
@@ -197,3 +199,13 @@ it('stress: 120 orders, 40 riders, half the riders ignore offers', async () => {
   expect(wins.size).toBe(120)
   await expectSound()
 }, 30_000)
+
+it('a crowd of riders who left does not hide one who is online farther away', async () => {
+  const at = spot()
+  const left = redis.multi()
+  for (let i = 0; i < 300; i++) left.geoadd(keys.geo, at.lng, at.lat, `gone${i}`).zadd(keys.seen, Date.now() - 60_000, `gone${i}`)
+  await left.exec()
+  const { riders: [d] } = await actors({ riders: 1, near: at })
+  await ping(d, at.lat + 0.02, at.lng)
+  expect((await nearestOnline(at, 5000)).map((r) => r.id)).toEqual([d.id])
+})
