@@ -14,7 +14,9 @@ import { one, pool, rows } from './db.ts'
 import { analyseDelay, delayReport } from './delays.ts'
 import { acceptOffer, declineOffer, liveOffers } from './dispatch.ts'
 import { AppError, forbidden, notFound } from './errors.ts'
+import { startDemo } from './demo.ts'
 import { createEvalActors } from './evalActors.ts'
+import { live } from './live.ts'
 import { positionOf, recordPing } from './locations.ts'
 import { invariants, stats } from './ops.ts'
 import { changeStatus, createOrder, listOrders, STATUSES, viewOrder } from './orders.ts'
@@ -24,6 +26,7 @@ import * as S from './schemas.ts'
 import { streamOrder } from './sse.ts'
 import { ask } from './support.ts'
 import { publishLocation } from './tracking.ts'
+import { loadPage } from './web/page.ts'
 
 const allow = (...roles: Role[]) => async (req: FastifyRequest) => { requireRole(req, ...roles) }
 const signedIn = async (req: FastifyRequest) => { actorOf(req) }
@@ -83,13 +86,24 @@ export async function buildApp() {
   })
   app.addHook('preValidation', async (req) => { req.body = S.normalise(req.routeOptions.url ?? '', req.body) })
 
+  let closing = false
+  app.addHook('preClose', async () => { closing = true })
+
   const token = (id: string, role: Role) => app.jwt.sign({ sub: id, role })
 
   await app.register(async (r0) => {
     const r = r0.withTypeProvider<ZodTypeProvider>()
 
     // ---- service ----
-    r.get('/', { schema: { hide: true }, config: { rateLimit: false } }, async (_req, reply) => reply.redirect('/docs'))
+    // The live page shows test traffic, so it exists only where the test hooks are on.
+    if (config.evalHooks) {
+      for (const [url, file] of await loadPage())
+        r.get(url, { schema: { hide: true }, config: { rateLimit: false } }, async (_req, reply) =>
+          reply.type(file.type).header('cache-control', file.cache).send(file.body))
+      r.get('/api/live', { schema: { tags: ['service'], summary: 'What the live map shows: positions, orders and dispatch decisions with shortened ids' } }, () => live())
+      r.post('/api/demo', { schema: { tags: ['service'], summary: 'Start a short run of demo traffic for the live map; one run at a time' }, config: { rateLimit: { max: 10, timeWindow: 60_000 } } },
+        async (_req, reply) => reply.code(202).send(await startDemo(app, () => closing)))
+    } else r.get('/', { schema: { hide: true }, config: { rateLimit: false } }, async (_req, reply) => reply.redirect('/docs'))
     r.get('/health', { schema: { tags: ['service'], summary: 'Checks Postgres and Redis' }, config: { rateLimit: false } }, async (_req, reply) => {
       const up = (p: Promise<unknown>) => p.then(() => true, () => false)
       const [postgres, cache] = await Promise.all([up(pool.query('SELECT 1')), up(redis.ping())])
