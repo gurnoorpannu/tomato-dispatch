@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS orders (
   CONSTRAINT accepted_means_paid CHECK (status IN ('PLACED','CANCELLED') OR payment_status = 'PAID'),
   CONSTRAINT moving_means_assigned CHECK (status NOT IN ('PICKED_UP','DELIVERED') OR rider_id IS NOT NULL)
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_silent_since timestamptz; -- assigned rider went offline before pickup
 CREATE INDEX IF NOT EXISTS orders_customer ON orders (customer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_restaurant ON orders (restaurant_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_waiting ON orders (ready_at) WHERE status = 'READY' AND rider_id IS NULL;

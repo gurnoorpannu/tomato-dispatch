@@ -9,6 +9,7 @@ export const DELAY_CODES = {
   KITCHEN_DELAY: 'the food is taking longer to prepare than planned',
   NO_RIDER_AVAILABLE: 'no rider was free near the restaurant',
   RIDERS_NOT_RESPONDING: 'nearby riders did not accept the order in time',
+  RIDER_REPLACED: 'the first rider stopped responding, so the order went to another one',
   RIDER_SLOW_TO_PICKUP: 'the rider took longer than expected to collect the order',
   SLOW_TRANSIT: 'the trip to the delivery address is slower than expected',
 } as const
@@ -24,7 +25,7 @@ export type Delay = {
  * Compares each step with its allowance; the step that lost the most time is the
  * main reason. Plain arithmetic on recorded timestamps, so ops can rely on it.
  */
-export function classifyDelay(o: OrderView, offers: { missed: number; distance_m: number | null }, now = Date.now()): Delay {
+export function classifyDelay(o: OrderView, offers: { missed: number; distance_m: number | null; lost?: number }, now = Date.now()): Delay {
   const t = (s: string | null) => (s ? Date.parse(s) : null)
   const end = t(o.delivered_at) ?? t(o.cancelled_at) ?? now
   const reasons: Delay['reasons'] = []
@@ -38,7 +39,7 @@ export function classifyDelay(o: OrderView, offers: { missed: number; distance_m
   step('PAYMENT_PENDING', o.created_at, o.paid_at, 2)
   step('RESTAURANT_SLOW_TO_ACCEPT', o.paid_at, o.accepted_at, 3)
   step('KITCHEN_DELAY', o.accepted_at, o.ready_at, o.prep_minutes)
-  step(offers.missed > 0 ? 'RIDERS_NOT_RESPONDING' : 'NO_RIDER_AVAILABLE', o.ready_at, o.assigned_at, 1)
+  step(offers.lost ? 'RIDER_REPLACED' : offers.missed > 0 ? 'RIDERS_NOT_RESPONDING' : 'NO_RIDER_AVAILABLE', o.ready_at, o.assigned_at, 1)
   step('RIDER_SLOW_TO_PICKUP', o.assigned_at, o.picked_up_at, riderTripMin + 3)
   step('SLOW_TRANSIT', o.picked_up_at, o.delivered_at, travelSec(o.restaurant, o.delivery) / 60 + 3)
   reasons.sort((a, b) => b.extra_minutes - a.extra_minutes)
@@ -56,7 +57,8 @@ export async function analyseDelay(orderId: string, actor?: Actor) {
   const order = await viewOrder(orderId, actor)
   const offers = await one(
     `SELECT count(*) FILTER (WHERE status IN ('EXPIRED','DECLINED')) AS missed,
-            max(distance_m) FILTER (WHERE status='ACCEPTED') AS distance_m FROM offers WHERE order_id=$1`, [orderId])
+            max(distance_m) FILTER (WHERE status='ACCEPTED') AS distance_m,
+            (SELECT count(*) FROM order_events WHERE order_id=$1 AND type='RIDER_LOST') AS lost FROM offers WHERE order_id=$1`, [orderId])
   return { order, delay: classifyDelay(order, offers) }
 }
 

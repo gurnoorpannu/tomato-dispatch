@@ -68,8 +68,8 @@ export const offersOf = async (r: Who) =>
   (await call('GET', `/api/riders/${r.id}/offers`, r)).body.offers as { offer_id: string; order_id: string }[]
 export const accept = (r: Who, offerId: string) => call('POST', `/api/riders/${r.id}/offers/${offerId}/accept`, r)
 
-export async function readyOrder(customer: Who, restaurant: Who) {
-  const o = (await place(customer, restaurant)).body
+export async function readyOrder(customer: Who, restaurant: Who, drop = { lat: HUB.lat + 0.01, lng: HUB.lng + 0.01 }) {
+  const o = (await place(customer, restaurant, undefined, { delivery: drop })).body
   expect((await payFor(o)).status).toBe(200)
   expect((await setStatus(restaurant, o.id, 'ACCEPTED')).status).toBe(200)
   expect((await setStatus(restaurant, o.id, 'READY')).status).toBe(200)

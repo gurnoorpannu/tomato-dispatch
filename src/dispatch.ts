@@ -5,7 +5,7 @@ import { config } from './config.ts'
 import { one, pool, rows, tx, type Db } from './db.ts'
 import { AppError, conflict, notFound } from './errors.ts'
 import { distanceM } from './geo.ts'
-import { nearestOnline, reapSilentRiders } from './locations.ts'
+import { nearestOnline, reapSilentRiders, silentAmong } from './locations.ts'
 import { announce, logEvent, releaseSlot } from './orders.ts'
 import { connection, enqueueDispatch, enqueueExpiry, type DispatchJob } from './queue.ts'
 
@@ -157,7 +157,7 @@ export async function acceptOffer(actor: Actor, riderId: string, offerId: string
       return 'late'
     }
     const won = await one(
-      `UPDATE orders SET rider_id=$2, assigned_at=clock_timestamp()
+      `UPDATE orders SET rider_id=$2, assigned_at=clock_timestamp(), rider_silent_since=NULL
         WHERE id=$1 AND rider_id IS NULL AND status='READY' RETURNING id`, [orderId, riderId], db)
     if (!won) throw conflict('ORDER_NOT_AVAILABLE', `The order is ${order.status} and cannot be assigned`)
     await db.query(`UPDATE offers SET status='ACCEPTED', responded_at=clock_timestamp() WHERE id=$1`, [offerId])
@@ -192,6 +192,41 @@ export const liveOffers = (riderId: string) => rows(
     WHERE f.rider_id=$1 AND f.status='PENDING' AND f.expires_at > clock_timestamp() ORDER BY f.created_at`, [riderId])
 
 /**
+ * A rider accepted and then vanished, with the food still at the restaurant: give the order to
+ * someone else. The silence is noted in Postgres, so an emptied Redis cannot make everyone look
+ * lost: riders who are there ping within seconds and the note is cleared.
+ */
+export async function releaseLostOrders() {
+  const held = await rows(
+    `SELECT o.id, o.rider_id, o.rider_silent_since AS since, r.lat, r.lng,
+            coalesce(o.rider_silent_since < now() - make_interval(secs => $1), false) AS lost
+       FROM orders o JOIN restaurants r ON r.id=o.restaurant_id WHERE o.status='READY' AND o.rider_id IS NOT NULL`, [config.riderLostSec])
+  const silent = await silentAmong([...new Set(held.map((o) => o.rider_id as string))])
+  const note = (list: any[], value: string) => list.length
+    ? rows(`UPDATE orders SET rider_silent_since=${value} WHERE id = ANY($1) AND rider_id IS NOT NULL`, [list.map((o) => o.id)]) : null
+  await note(held.filter((o) => !o.since && silent.has(o.rider_id)), 'now()')
+  await note(held.filter((o) => o.since && !silent.has(o.rider_id)), 'NULL')
+
+  for (const o of held.filter((o) => o.lost && silent.has(o.rider_id))) {
+    const fresh = (await nearestOnline(o, config.radiusM)).filter((n) => n.seen > Date.now() - config.riderStaleSec * 1000)
+    // With nobody else around, the first rider coming back is the best hope.
+    if (!await one('SELECT 1 FROM riders WHERE id = ANY($1) AND load < capacity LIMIT 1', [fresh.map((n) => n.id)])) continue
+    const released = await tx(async (db) => {
+      const now = await one('SELECT status, rider_id, rider_silent_since FROM orders WHERE id=$1 FOR UPDATE', [o.id], db)
+      if (now.status !== 'READY' || now.rider_id !== o.rider_id || !now.rider_silent_since) return false
+      await db.query('UPDATE orders SET rider_id=NULL, assigned_at=NULL, rider_silent_since=NULL WHERE id=$1', [o.id])
+      await db.query(`UPDATE offers SET status='CANCELLED' WHERE order_id=$1 AND status='ACCEPTED'`, [o.id])
+      await releaseSlot(db, o.rider_id)
+      await logEvent(db, o.id, 'RIDER_LOST', null, { rider_id: o.rider_id })
+      return true
+    })
+    if (!released) continue
+    await announce(o.id, o.rider_id)
+    await enqueueDispatch(o.id)
+  }
+}
+
+/**
  * The safety net. Everything it needs is in Postgres, so a crash, a lost job or an
  * emptied Redis only delays an order. It also retries orders that had no free rider.
  */
@@ -207,6 +242,7 @@ export async function sweep() {
      UNION ALL
      (${unserved} AND o.ready_at <= now() - interval '10 minutes' ORDER BY random() LIMIT 30)`)
   await Promise.all(waiting.map((o) => enqueueDispatch(o.id)))
+  await releaseLostOrders()
 }
 
 export function startWorker() {

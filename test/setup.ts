@@ -14,7 +14,7 @@ url.pathname = `/${name}`
 Object.assign(process.env, {
   DATABASE_URL: url.toString(), REDIS_PREFIX: `test-${process.pid}-${Date.now()}`, DB_POOL: '15',
   OFFER_TTL_SECONDS: '2', REOFFER_COOLDOWN_SECONDS: '1', SWEEP_MS: '200', EVAL_HOOKS: 'true',
-  RIDER_OFFLINE_SECONDS: '4', RIDER_STALE_SECONDS: '2', LOGIN_LIMIT_PER_MINUTE: '20',
+  RIDER_OFFLINE_SECONDS: '4', RIDER_STALE_SECONDS: '2', RIDER_LOST_SECONDS: '1', LOGIN_LIMIT_PER_MINUTE: '20',
   ADMIN_EMAIL: 'ops@tomato.test', ADMIN_PASSWORD: 'test-only-admin',
 })
 delete process.env.LLM_API_KEY
