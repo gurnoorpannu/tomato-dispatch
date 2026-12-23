@@ -24,6 +24,10 @@ type Task = { id: string; picked: boolean; pickup: Point; drop: Point }
 export const demoState = async () => ({ running: (await redis.exists(keys.demo)) === 1 })
 
 const LOCK_SEC = 8
+let running: Promise<unknown> = Promise.resolve()
+/** Shutdown waits for this, so the demo never talks to a closed database. */
+export const demoFinished = () => running
+
 /**
  * The lock lives in Redis, so several instances still run one demo at a time. It is short
  * and renewed while the demo runs: after a crash or deploy the button works again in seconds.
@@ -32,7 +36,7 @@ export async function startDemo(api: Api, stopped: () => boolean) {
   const started = (await redis.set(keys.demo, '1', 'EX', LOCK_SEC, 'NX')) !== null
   if (started) {
     const renew = setInterval(() => redis.expire(keys.demo, LOCK_SEC).catch(() => {}), 2000)
-    run(api, stopped)
+    running = run(api, stopped)
       .catch((err) => console.error('demo stopped:', err.message))
       .finally(() => { clearInterval(renew); return redis.del(keys.demo) })
       .catch(() => {}) // Redis is already closed during shutdown; the lock runs out by itself
@@ -125,6 +129,13 @@ async function run(api: Api, stopped: () => boolean) {
   }
   await Promise.all([
     ...zones.flatMap((z) => z.riders.map((r) => ride(r, z.near))),
-    ...Array.from({ length: ORDERS }, async (_, i) => { await sleep(1500 + (i / ORDERS) * SPREAD_SEC * 1000); if (!stopped()) await order(i) }),
+    (async () => {
+      const placed: Promise<void>[] = []
+      for (let i = 0; i < ORDERS && !over(); i++) {
+        await sleep((SPREAD_SEC / ORDERS) * 1000)
+        placed.push(order(i))
+      }
+      await Promise.all(placed)
+    })(),
   ])
 }
