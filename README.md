@@ -78,7 +78,7 @@ assignments and overloaded riders from the outside and in the database; all were
 | Run | Result |
 |---|---|
 | 200 orders, 100 riders | 200 delivered, READY to offer seen by a rider: p50 0.5 s, p95 1.1 s with riders polling about once a second |
-| 300 orders in 60 s, 100 riders | No double assignment, no failed calls, API p95 under 10 ms |
+| 300 orders in 55 s, 100 riders | 300 delivered, no failed calls, API p95 11 ms or less |
 | 120 orders, server killed twice with `kill -9` | 120 delivered |
 | 150 orders over two instances, all of Redis wiped halfway | 150 delivered, no failed calls |
 | Location pings, one instance, 5,000 riders | About 19,500 a second, p99 7 ms. The brief's load of 100 riders is 20 a second |

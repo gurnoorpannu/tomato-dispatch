@@ -28,6 +28,10 @@ the live link must work for weeks. Support has to be correct without the model; 
   first run's rider, who counts as online for 60 seconds. Riders silent for 20 seconds now rank behind live ones.
 - **Old orders could starve new ones.** The sweeper retried the 200 oldest waiting orders, so 200 abandoned ones would have
   blocked every later order that needed a retry. Fresh orders now have their own share, and a test covers it.
+- **A killed worker could hold up an order for 30 seconds or more.** The crash test passed on a laptop and failed in CI:
+  119 of 120 delivered. The process had died in the middle of a dispatch job, the queue still counted that job as
+  running, and every new job for the order had the same id and was dropped. Job ids now change every 2 seconds, which is
+  safe because Postgres, not the queue, prevents double offers. A test freezes a job the same way.
 - **Accepting an offer failed for some clients.** A POST with a JSON content type and no body got `400` from the web
   framework, before our code ran. Found by calling the API the way different HTTP clients do; now in the tests.
 - **A deploy froze the live map.** The demo held a 2-minute lock that outlived the process. The lock is now 8 seconds
