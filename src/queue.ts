@@ -17,7 +17,12 @@ dispatchQueue.on('error', (err) => console.error('queue error', err.message))
 /** A failed enqueue only costs latency, because the sweeper finds the order within a second. */
 const quietly = (p: Promise<unknown>) => p.catch((err) => console.error('enqueue failed', err.message))
 
+/**
+ * The id drops duplicates while a job for the order is waiting or running. It changes every
+ * 2 seconds, because a job whose worker was killed stays "running" for a while and would
+ * otherwise block the order. Two jobs for one order are harmless: Postgres lets one offer through.
+ */
 export const enqueueDispatch = (orderId: string) =>
-  quietly(dispatchQueue.add('dispatch', { orderId }, { jobId: `dispatch-${orderId}` }))
+  quietly(dispatchQueue.add('dispatch', { orderId }, { jobId: `dispatch-${orderId}-${Math.floor(Date.now() / 2000)}` }))
 export const enqueueExpiry = (offerId: string, delay: number) =>
   quietly(dispatchQueue.add('expire', { offerId }, { jobId: `expire-${offerId}`, delay }))

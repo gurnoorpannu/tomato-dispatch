@@ -213,7 +213,7 @@ export function startWorker() {
   const worker = new Worker<DispatchJob>('dispatch', async (job) => {
     if ('offerId' in job.data) await expireOffer(job.data.offerId)
     else await dispatchOrder(job.data.orderId)
-  }, { connection, prefix: config.prefix, concurrency: config.dispatchConcurrency })
+  }, { connection, prefix: config.prefix, concurrency: config.dispatchConcurrency, lockDuration: 10_000, stalledInterval: 10_000 })
   worker.on('failed', (job, err) => console.error('dispatch job failed', job?.data, err.message))
   worker.on('error', (err) => console.error('worker error', err.message))
 
