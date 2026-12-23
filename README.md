@@ -5,23 +5,25 @@
 Backend for a food delivery service: when food is ready, the nearest free rider gets the order within
 seconds, never two riders for one order, and the customer watches the rider move with a live ETA.
 
+**Live:** [tomato-dispatch-production.up.railway.app](https://tomato-dispatch-production.up.railway.app) · [API docs](https://tomato-dispatch-production.up.railway.app/docs) · [health](https://tomato-dispatch-production.up.railway.app/health)
+
 Node 24, TypeScript, Fastify, Postgres, Redis, BullMQ. One deployable, `/docs` for the API.
 
 ## See it
 
-Open `/` and press **Run a demo**. For about 80 seconds, 30 riders deliver 40 orders on a live map, next to a feed of
+Open the [live map](https://tomato-dispatch-production.up.railway.app) and press **Run a demo**. For about 80 seconds, 30 riders deliver 40 orders on a live map, next to a feed of
 what the dispatcher decides and a recount of its two guarantees. The demo uses the public API with ordinary tokens
 and signed webhooks. The page exists only where `EVAL_HOOKS` is on, and shows shortened ids and no personal data.
 
 ## Try the API in one minute
 
 ```bash
-./scripts/demo.sh http://localhost:3000
+./scripts/demo.sh https://tomato-dispatch-production.up.railway.app
 ```
 
 It walks one order from checkout to delivery with curl: test users, unpaid order refused, signed webhook and
 replay, live tracking, offer and accept, support question, and the reason that rider was chosen. It needs `jq`.
-Pass the deployed URL to run it against the live service.
+Pass `http://localhost:3000` to run it against a local server.
 
 To try requests by hand, open `/docs`, run `POST /api/eval/actors`, press **Authorize** and paste a token.
 
@@ -42,7 +44,7 @@ Or `docker compose up --build`. The schema is created on startup.
 |---|---|
 | `npm test` | Integration tests against real Postgres and Redis, including the dispatch races |
 | `npm run simulate` | 200 orders and 100 moving riders over the public API, checked from the outside |
-| `npm run simulate -- --orders 300 --seconds 120 --url https://...` | The evaluation load, against any deployment |
+| `npm run simulate -- --orders 300 --seconds 120 --url https://tomato-dispatch-production.up.railway.app` | The evaluation load, against the live service |
 | `./scripts/cluster-test.sh` | Two instances share a load run while all of Redis is wiped halfway |
 | `node scripts/outage-test.ts` | Stops Redis in the middle of an order: requests must keep answering, and the waiting order must be delivered once Redis is back |
 | `node scripts/bench-pings.ts` | Location pings per second on one instance |
@@ -74,7 +76,12 @@ API and worker run together by default. `ROLE=api` and `ROLE=worker` split them.
 
 ## Measured
 
-On an Apple Silicon laptop, with the load generator on the same machine. Every run ends with a recount of double
+**On the live service**, with the load generator in India and the server in Singapore, on 23 Dec 2026: 300 orders over
+120 s with 100 riders. All 300 were delivered, no call failed, and no order went to two riders. Including the network,
+p95 was 191 ms to place an order, 194 ms to accept an offer and 272 ms for a ping. A rider saw an offer 0.6 s after
+READY (p50; p95 1.2 s), polling about once a second.
+
+The rest ran on an Apple Silicon laptop, with the load generator on the same machine. Every run ends with a recount of double
 assignments and overloaded riders from the outside and in the database; all were zero.
 
 | Run | Result |
@@ -180,7 +187,8 @@ Any OpenAI-compatible API works through `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API
 
 ## Deployment
 
-The `Dockerfile` and `railway.json` are ready for Railway with its Postgres and Redis. Set:
+The live service runs on Railway in Singapore, with Railway's Postgres and Redis, from the `Dockerfile` and
+`railway.json` in this repo. Every push to `main` deploys. To run your own, set:
 
 `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` (long and random), `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`,
 `EVAL_HOOKS=true`, and optionally `LLM_API_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
