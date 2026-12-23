@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import { keys, redis } from '../src/redis.ts'
 import { routeEtas, travelSec, unassignedEtaSec } from '../src/geo.ts'
 import { accept, actors, app, HUB, offerFor, ping, readyOrder, setStatus, until, useApp, type Who } from './helpers.ts'
 
@@ -55,6 +56,28 @@ it('a finished order sends its state and closes', async () => {
   await until(async () => state.ended)
   expect(events).toHaveLength(1)
   expect(events[0].status).toBe('CANCELLED')
+})
+
+it('never shows an order going backwards, even when updates overtake each other', async () => {
+  const { riders: [d], restaurants: [r], customers: [c] } = await actors({ riders: 1 })
+  const o = await readyOrder(c, r)
+  await accept(d, (await offerFor(d, o.id)).offer_id)
+  await setStatus(d, o.id, 'PICKED_UP')
+  const { events } = await watch(c, o.id)
+  await until(async () => events.length > 0)
+  await redis.publish(keys.channel(o.id), JSON.stringify({ type: 'status', order_id: o.id, status: 'READY' }))
+  await setStatus(d, o.id, 'DELIVERED')
+  await until(async () => events.at(-1)?.status === 'DELIVERED')
+  expect([...new Set(events.map((e) => e.status))]).toEqual(['PICKED_UP', 'DELIVERED'])
+})
+
+it('accepts the token in the URL for tracking only', async () => {
+  const { restaurants: [r], customers: [c] } = await actors()
+  const o = await readyOrder(c, r)
+  await setStatus(r, o.id, 'CANCELLED')
+  const get = (path: string) => fetch(`${base}${path}?access_token=${c.token}`).then((x) => x.status)
+  expect(await get(`/api/orders/${o.id}/track`)).toBe(200)
+  expect(await get(`/api/orders/${o.id}`)).toBe(401)
 })
 
 describe('ETA maths', () => {

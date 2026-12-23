@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
+import { STATUSES } from './orders.ts'
 import { follow, snapshot } from './tracking.ts'
 
 const open = new Set<() => void>()
@@ -9,6 +10,7 @@ export async function streamOrder(req: FastifyRequest, reply: FastifyReply, orde
   const res = reply.raw
   let held: string[] | null = [] // updates that arrive before the first snapshot is out
   let closed = false
+  let reached = 0 // furthest status sent; updates can overtake each other, an order never goes back
   let stop = () => {}
 
   const close = () => {
@@ -23,8 +25,12 @@ export async function streamOrder(req: FastifyRequest, reply: FastifyReply, orde
     if (closed) return
     if (held) return void held.push(message)
     if (res.writableLength > 512_000) return void res.destroy() // reader is stuck
+    const { status } = JSON.parse(message)
+    const at = STATUSES.indexOf(status)
+    if (at < reached) return
+    reached = at
     res.write(`data: ${message}\n\n`)
-    if (isFinal(JSON.parse(message).status)) close()
+    if (isFinal(status)) close()
   }
   // Subscribe first, then read: an update in between is held, not lost.
   stop = await follow(orderId, send)

@@ -31,6 +31,9 @@ export const newId = (prefix: string) => `${prefix}_${randomUUID().replaceAll('-
 
 /** Verifies the token when there is one. Runs before the rate limiter, which counts per actor. */
 export async function identify(req: FastifyRequest) {
+  const fromUrl = (req.query as { access_token?: unknown } | undefined)?.access_token
+  if (!req.headers.authorization && typeof fromUrl === 'string' && req.routeOptions.url === '/api/orders/:id/track')
+    req.headers.authorization = `Bearer ${fromUrl}` // only here, because URLs end up in logs
   if (!req.headers.authorization) return
   try {
     await req.jwtVerify()

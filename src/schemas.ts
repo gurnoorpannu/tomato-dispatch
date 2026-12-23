@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import { STATUSES } from './orders.ts'
 
-const lat = z.number().min(-90).max(90)
+const lat = z.number().min(-85).max(85) // the limit of the Redis geo index; nobody delivers beyond it
 const lng = z.number().min(-180).max(180)
 const when = z.string().nullable()
 export const Point = z.object({ lat, lng }).meta({ examples: [{ lat: 12.9716, lng: 77.5946 }] })
 export const IdParam = z.object({ id: z.string().min(1).max(100) })
+export const TrackQuery = z.object({ access_token: z.string().optional().describe('For the browser EventSource, which cannot send an Authorization header') })
 export const OfferParams = IdParam.extend({ offerId: z.string().min(1).max(100) })
 
 export const ErrorBody = z.object({
